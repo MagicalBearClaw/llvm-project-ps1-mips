@@ -1,0 +1,53 @@
+# REQUIRES: mips
+## The merged .reginfo takes SHF_ALLOC from its inputs, as GNU ld's output
+## section does. gas for embedded targets (mips*-*-elf, such as nugget's
+## mipsel-none-elf) emits .reginfo without SHF_ALLOC: it describes the object
+## and is not loaded. Only a loaded .reginfo gets a PT_MIPS_REGINFO segment.
+
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: yaml2obj -DFLAGS='[ ]' reginfo.yaml -o noalloc.o
+# RUN: yaml2obj -DFLAGS='[ SHF_ALLOC ]' reginfo.yaml -o alloc.o
+
+## Only unloaded inputs: the output is not loaded and has no segment.
+# RUN: ld.lld noalloc.o -o noalloc
+# RUN: llvm-readelf -S -l noalloc | FileCheck %s --check-prefix=NOALLOC
+# NOALLOC:     .reginfo MIPS_REGINFO 00000000 {{[0-9a-f]+}} 000018 18 0 0 4
+# NOALLOC-NOT: REGINFO
+
+## The register mask is still merged.
+# RUN: llvm-readobj -A noalloc | FileCheck %s --check-prefix=MASK
+# MASK:      MIPS RegInfo {
+# MASK:        General Mask: 0x100
+
+## Any loaded input makes the output loaded, with its segment.
+# RUN: ld.lld noalloc.o alloc.o -o mixed 2>&1 | count 0
+# RUN: llvm-readelf -S -l mixed | FileCheck %s --check-prefix=ALLOC
+# RUN: ld.lld alloc.o -o alloc
+# RUN: llvm-readelf -S -l alloc | FileCheck %s --check-prefix=ALLOC
+# ALLOC: .reginfo MIPS_REGINFO {{[0-9a-f]+}} {{[0-9a-f]+}} 000018 18 A 0 0 4
+# ALLOC: REGINFO
+
+#--- reginfo.yaml
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_MIPS
+  Flags:   [ EF_MIPS_ABI_O32, EF_MIPS_ARCH_1 ]
+Sections:
+  - Name:         .text
+    Type:         SHT_PROGBITS
+    Flags:        [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content:      "01000824"
+  - Name:         .reginfo
+    Type:         SHT_MIPS_REGINFO
+    Flags:        [[FLAGS]]
+    AddressAlign: 4
+    EntSize:      1
+    Content:      "000100000000000000000000000000000000000000000000"
+Symbols:
+  - Name:    __start
+    Section: .text
+    Binding: STB_WEAK

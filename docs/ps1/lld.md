@@ -1,0 +1,62 @@
+# lld and nugget's linker scripts
+
+How this fork's lld links PS1 programs with nugget's linker scripts, compared
+with GNU ld 2.47 (nugget's `mipsel-none-elf` binutils). nugget links with:
+
+```
+-T nooverlay.ld -T ps-exe.ld -static --gc-sections --oformat=elf32-littlemips
+```
+
+or with `cpe.ld` in place of `ps-exe.ld`, and an overlay script in place of
+`nooverlay.ld`. The tests in `lld/test/ELF/psx/` use unchanged copies of the
+scripts, from nugget `0407fbaf`.
+
+## Result
+
+Linked from the same objects, lld and GNU ld agree on every section address,
+load address and symbol value, and on what `--gc-sections` removes, for
+`ps-exe.ld`, `cpe.ld` and a Psy-Q style overlay script. The PS-X EXE header is
+identical. The remaining differences are listed below.
+
+## Fixed in lld (MIC-27)
+
+These are generic lld changes, each with a test under `lld/test/ELF/`.
+
+| GNU ld behaviour | lld before | Test |
+|---|---|---|
+| `--oformat` wins over a script's `OUTPUT_FORMAT`. nugget's scripts say `OUTPUT_FORMAT("binary")`, and nugget passes `--oformat=elf32-littlemips` to get an ELF. | The script won: lld wrote a raw binary. | `linkerscript/output-format-oformat-elf.s` |
+| `OVERLAY start : NOCROSSREFS AT(lma) SUBALIGN(n)`. PS1 overlay scripts use `SUBALIGN(4)`. | Parse error. | `linkerscript/overlay-subalign.test` |
+| A section in an `OVERLAY` takes any output section command (`sym = .;`, `. = ALIGN(4);`, `BYTE`, ...) and `=fill`. PS1 overlay scripts end each overlay with `__ovlN_end = .;`. | Only input section descriptions. | `linkerscript/overlay-commands.test` |
+| A section with an explicit address moves its memory region's current position to that address, even backwards. PS1 overlay scripts come first and put `OVERLAY` at `__bss_end`; `ps-exe.ld`'s `.text` then has an explicit address in the same region. | The position only moved forward: `.rodata` went after the overlays, and the link did not converge. | `linkerscript/memory-region-rewind.test` |
+| The merged `.reginfo` is loaded only if an input `.reginfo` is. gas for embedded targets does not load it. Without `SHF_ALLOC` there is no `PT_MIPS_REGINFO`. | Always loaded: 24 bytes in RAM, `.data` moved. | `mips-reginfo-flags.test` |
+
+`--print-memory-usage` reports the highest position a region reached. GNU ld
+reports the position after the last section, which under-reports when a
+region moves backwards.
+
+## Remaining differences
+
+| Difference | Effect | Ticket |
+|---|---|---|
+| clang's assembler marks `.reginfo` `SHF_ALLOC`, so lld loads it; gas does not. | 24 bytes in RAM after `.text`; `.data` and the header size move. | MIC-134 |
+| clang's assembler gives `.text`, `.data` and `.bss` 16-byte alignment, even when empty; gas does not. | Up to 12 bytes of padding per object. | MIC-134 |
+| lld emits the MIPS `.got` header (8 bytes) and `_gp` in every static link. | In `.data` through `KEEP(*(.got))`: 8 bytes of padding change in a PS-X EXE; in a CPE, `.data` grows and the header size changes. | MIC-135 |
+| With no `AT`, GNU ld uses an explicit address as the LMA. lld keeps the previous section's LMA offset within a region. | Not hit by nugget's scripts. | MIC-136 |
+| lld fills gaps between code sections with `sigrie 1` (`0x04170001`); GNU ld writes zeros. | Never executed. On the R3000A it raises a Reserved Instruction exception. Kept. | — |
+| GNU ld reads a fill such as `=0x11` as the byte string `11`; lld reads it as the 32-bit value `0x00000011`. | nugget's fill, `0x50414444` ("PADD"), is 4 bytes and comes out the same. | — |
+| lld keeps empty output sections that only assign symbols (`.scratchpad`) and the non-loaded `.pdr`. | No bytes in the image. | — |
+| Some script symbols are absolute in one linker and section-relative in the other (`nm` shows `A` against `R`/`D`/`T`). | Same values. | — |
+| lld aligns segments in the file to 64 KiB, GNU ld to 4 KiB. | ELF file offsets only; images are built from load addresses. | — |
+
+## Testing lld
+
+Most upstream lld linker-script tests need the X86 backend. To run the whole
+lld suite, configure the worktree with `-DLLVM_TARGETS_TO_BUILD="Mips;X86"`,
+then:
+
+```
+python build\bin\llvm-lit.py build\tools\lld\test
+```
+
+Build `llvm-cvtres` and `dsymutil` too: one COFF test and four MachO tests
+call them.

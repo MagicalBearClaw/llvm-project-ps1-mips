@@ -160,6 +160,9 @@ struct MemoryRegion {
   // For example, the memory region attribute "!r" maps to SHF_WRITE.
   uint32_t negInvFlags;
   uint64_t curPos = 0;
+  // The highest curPos reached. curPos moves back when a section has an
+  // explicit address below it; the memory usage report uses this instead.
+  uint64_t maxPos = 0;
 
   uint64_t getOrigin() const { return origin().getValue(); }
   uint64_t getLength() const { return length().getValue(); }

@@ -1,0 +1,72 @@
+# REQUIRES: mips
+## A Psy-Q style overlay script in place of nooverlay.ld, ahead of nugget's
+## ps-exe.ld, as PS1 projects write them: two overlays share the memory right
+## after .bss. This needs OVERLAY's SUBALIGN, commands inside overlay sections
+## and the memory region moving back to .text's explicit address. Addresses
+## and symbols match GNU ld 2.47 with the same objects.
+## See nugget-ps-exe.test for why .reginfo is removed from the inputs.
+
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o main.o
+# RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx ovl0.s -o ovl0.o
+# RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx ovl1.s -o ovl1.o
+# RUN: llvm-objcopy -R .reginfo main.o
+# RUN: llvm-objcopy -R .reginfo ovl0.o
+# RUN: llvm-objcopy -R .reginfo ovl1.o
+# RUN: ld.lld main.o ovl0.o ovl1.o -T overlay.ld -T %S/Inputs/nugget/ps-exe.ld \
+# RUN:   -static --gc-sections --oformat=elf32-littlemips -o a.elf
+# RUN: llvm-readelf -S -l a.elf | FileCheck %s
+# RUN: llvm-nm -n a.elf | FileCheck %s --check-prefix=SYM
+
+## Both overlays start at __bss_end; their load addresses follow each other.
+# CHECK:      .ovl0           PROGBITS 80010808 {{[0-9a-f]+}} 00000c
+# CHECK-NEXT: .ovl1           PROGBITS 80010808 {{[0-9a-f]+}} 000018
+# CHECK-NEXT: .PSX_EXE_Header PROGBITS 8000f800 {{[0-9a-f]+}} 000800
+# CHECK-NEXT: .text           PROGBITS 80010000 {{[0-9a-f]+}} 000030
+# CHECK-NEXT: .rodata         PROGBITS 80010030 {{[0-9a-f]+}} 000000
+# CHECK-NEXT: .data           PROGBITS 80010030 {{[0-9a-f]+}} 0007d0
+# CHECK-NEXT: .sbss           NOBITS   80010800 {{[0-9a-f]+}} 000008
+
+# CHECK:      LOAD {{.*}} 0x80010808 0x80010808 0x0000c 0x0000c
+# CHECK-NEXT: LOAD {{.*}} 0x80010808 0x80010814 0x00018 0x00018
+
+# SYM: 80010808 B __bss_end
+# SYM: 80010808 T ovl0_entry
+# SYM: 80010808 T ovl1_entry
+# SYM: 80010814 T __ovl0_end
+# SYM: 80010820 {{.}} __heap_base
+# SYM: 80010820 T __ovl1_end
+
+#--- ovl0.s
+  .section .text.ovl0,"ax",@progbits
+  .globl ovl0_entry
+ovl0_entry:
+  jr $ra
+  addiu $v0, $zero, 1
+
+#--- ovl1.s
+  .section .text.ovl1,"ax",@progbits
+  .globl ovl1_entry
+ovl1_entry:
+  jr $ra
+  addiu $v0, $zero, 2
+  .section .rodata.ovl1,"a",@progbits
+  .asciz "overlay one"
+
+#--- overlay.ld
+__heap_base = MAX(__ovl0_end, __ovl1_end);
+
+SECTIONS {
+    OVERLAY __bss_end : NOCROSSREFS SUBALIGN(4) {
+        .ovl0 {
+            KEEP(*ovl0.o(.text .text.* .rodata .rodata.* .data .data.*))
+            . = ALIGN(4);
+            __ovl0_end = .;
+        }
+        .ovl1 {
+            KEEP(*ovl1.o(.text .text.* .rodata .rodata.* .data .data.*))
+            . = ALIGN(4);
+            __ovl1_end = .;
+        }
+    }
+}

@@ -1,0 +1,48 @@
+# REQUIRES: mips
+## An overlay section takes the same commands as any output section, plus a
+## fill after it, as in GNU ld. PS1 overlay scripts end each overlay with
+## "__ovlN_end = .;" and size the heap from those symbols.
+## The values below match GNU ld 2.47.
+
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: llvm-mc -filetype=obj -triple=mipsel a.s -o a.o
+# RUN: ld.lld a.o -T a.t -o a
+# RUN: llvm-readelf -S -s a | FileCheck %s
+
+# CHECK:      .ovl0 PROGBITS 00001000 {{[0-9a-f]+}} 000008 00 A 0 0 1
+# CHECK-NEXT: .ovl1 PROGBITS 00001000 {{[0-9a-f]+}} 000002 00 A 0 0 1
+
+# CHECK-DAG: 00001008 0 NOTYPE GLOBAL DEFAULT {{[0-9]+}} __ovl0_end
+# CHECK-DAG: 00001002 0 NOTYPE GLOBAL DEFAULT {{[0-9]+}} __ovl1_end
+# CHECK-DAG: 00001008 0 NOTYPE GLOBAL DEFAULT ABS __heap_base
+
+## .ovl0: the byte from .a, the fill up to the ALIGN, then BYTE(0xaa)
+## and the fill again up to __ovl0_end.
+# RUN: llvm-readelf -x .ovl0 -x .ovl1 a | FileCheck %s --check-prefix=BYTES
+# BYTES:      0x00001000 01111111 aa111111
+# BYTES:      0x00001000 0222
+
+#--- a.s
+.section .a,"a"
+.byte 1
+.section .b,"a"
+.byte 2
+
+#--- a.t
+__heap_base = MAX(__ovl0_end, __ovl1_end);
+SECTIONS {
+  OVERLAY 0x1000 : AT(0x2000) {
+    .ovl0 {
+      *(.a)
+      . = ALIGN(4);
+      BYTE(0xaa)
+      . = ALIGN(4);
+      __ovl0_end = .;
+    } =0x11111111
+    .ovl1 {
+      *(.b);
+      BYTE(0x22)
+      __ovl1_end = .;
+    }
+  }
+}
