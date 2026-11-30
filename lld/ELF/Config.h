@@ -352,6 +352,8 @@ struct Config {
   bool noinhibitExec;
   bool nostdlib;
   bool oFormatBinary;
+  // --oformat was given; it takes precedence over OUTPUT_FORMAT, as in GNU ld.
+  bool oFormatOnCommandLine = false;
   bool omagic;
   bool optEB = false;
   bool optEL = false;

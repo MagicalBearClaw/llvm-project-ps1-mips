@@ -1,0 +1,49 @@
+# REQUIRES: mips
+## Link with nugget's ps-exe.ld, unchanged, the way nugget does. Addresses,
+## symbols, the header and the image match GNU ld 2.47 with the same objects,
+## except where noted.
+##
+## .reginfo is removed from the input: gas for nugget's mipsel-none-elf
+## does not load it, and clang's assembler will not either once it follows
+## gas there (MIC-134). mips-reginfo-flags.test covers a loaded .reginfo.
+
+# RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o %t.o
+# RUN: llvm-objcopy -R .reginfo %t.o
+# RUN: ld.lld %t.o -T %S/Inputs/nugget/nooverlay.ld -T %S/Inputs/nugget/ps-exe.ld \
+# RUN:   -static --gc-sections --oformat=elf32-littlemips -o %t.elf
+# RUN: llvm-readelf -h -S %t.elf | FileCheck %s
+# RUN: llvm-nm -n %t.elf | FileCheck %s --check-prefix=SYM
+# RUN: llvm-readelf -x .PSX_EXE_Header -x .data %t.elf | FileCheck %s --check-prefix=HEX
+
+## --oformat wins over the script's OUTPUT_FORMAT("binary").
+# CHECK: Type: EXEC
+# CHECK: Entry point address: 0x80010000
+
+# CHECK:      .PSX_EXE_Header PROGBITS 8000f800 {{[0-9a-f]+}} 000800
+# CHECK-NEXT: .text           PROGBITS 80010000 {{[0-9a-f]+}} 000030
+# CHECK-NEXT: .rodata         PROGBITS 80010030 {{[0-9a-f]+}} 000000
+# CHECK-NEXT: .data           PROGBITS 80010030 {{[0-9a-f]+}} 0007d0
+# CHECK-NEXT: .sbss           NOBITS   80010800 {{[0-9a-f]+}} 000008
+
+## --gc-sections drops the unused function and string.
+# SYM-NOT: unused
+# SYM-NOT: banner
+# SYM:     80010000 T _start
+# SYM:     8001001c T main
+# SYM:     80010030 D value
+# SYM:     80010800 D __bss_start
+# SYM:     80010800 B counter
+# SYM:     80010808 B __bss_end
+# SYM:     80010808 {{.}} __heap_base
+
+## The header: magic, entry point, load address, size (__ftext_len +
+## __fdata_len, a multiple of 2048) and the initial stack pointer.
+# HEX:      0x8000f800 50532d58 20455845 00000000 00000000 PS-X EXE
+# HEX-NEXT: 0x8000f810 00000180 00000000 00000180 00080000
+# HEX:      0x8000f830 00ff1f80 00000000
+
+## .data is padded to 2048 bytes with "PADD". GNU ld writes PADD from 0x80010034;
+## lld's MIPS .got header (8 bytes) goes into .data through KEEP(*(.got)) at
+## 0x80010040, because lld emits it even in a static link.
+# HEX:      0x80010030 2a000000 50414444 50414444 50414444 *...PADDPADDPADD
+# HEX-NEXT: 0x80010040 00000000 00000080 50414444 50414444

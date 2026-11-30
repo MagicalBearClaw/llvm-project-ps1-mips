@@ -1176,7 +1176,7 @@ template <class ELFT> class MipsReginfoSection final : public SyntheticSection {
 public:
   static std::unique_ptr<MipsReginfoSection> create(Ctx &);
 
-  MipsReginfoSection(Ctx &, Elf_Mips_RegInfo reginfo);
+  MipsReginfoSection(Ctx &, Elf_Mips_RegInfo reginfo, uint64_t flags);
   size_t getSize() const override { return sizeof(Elf_Mips_RegInfo); }
   void writeTo(uint8_t *buf) override;
 

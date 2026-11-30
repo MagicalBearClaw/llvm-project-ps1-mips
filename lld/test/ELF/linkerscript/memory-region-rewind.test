@@ -1,0 +1,96 @@
+# REQUIRES: mips
+## A section with an explicit address moves its memory region's current
+## position to that address, even backwards, as in GNU ld. The next section
+## in the region without an address follows it.
+##
+## PS1 overlay scripts rely on this. They place OVERLAY at a symbol defined
+## after .bss, ahead of nugget's ps-exe.ld, whose .text has an explicit
+## address and whose .rodata and .data follow it in the region.
+##
+## Addresses match GNU ld 2.47. --print-memory-usage reports the highest
+## position the region reached; GNU ld reports the rewound position instead
+## (8 B for fwd.t) and so under-reports.
+
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: llvm-mc -filetype=obj -triple=mipsel a.s -o a.o
+
+# RUN: ld.lld a.o -T fwd.t -o fwd --print-memory-usage | FileCheck %s --check-prefix=FWD-USAGE
+# RUN: llvm-readelf -S fwd | FileCheck %s --check-prefix=FWD
+# FWD:      .high PROGBITS 00001800
+# FWD-NEXT: .code PROGBITS 00001000
+# FWD-NEXT: .rw PROGBITS 00001004
+# FWD-USAGE: ram: 2052 B 4 KB 50.10%
+
+## An overlay at a symbol defined later converges.
+# RUN: ld.lld a.o -T ovl.t -o ovl
+# RUN: llvm-readelf -S -s ovl | FileCheck %s --check-prefix=OVL
+# OVL:      .ovl0 PROGBITS 00001008 {{[0-9a-f]+}} 00000c
+# OVL-NEXT: .ovl1 PROGBITS 00001008 {{[0-9a-f]+}} 000004
+# OVL-NEXT: .code PROGBITS 00001000
+# OVL-NEXT: .rw PROGBITS 00001004
+# OVL:      00001008 0 NOTYPE GLOBAL DEFAULT {{.*}} data_end
+
+## Members of an OVERLAY after the first share its address; they do not
+## rewind the region, which grows by the largest member.
+# RUN: ld.lld a.o -T member.t -o member
+# RUN: llvm-readelf -S member | FileCheck %s --check-prefix=MEMBER
+# MEMBER:      .ovl0 PROGBITS 00001000 {{[0-9a-f]+}} 00000c
+# MEMBER-NEXT: .ovl1 PROGBITS 00001000 {{[0-9a-f]+}} 000004
+# MEMBER-NEXT: .code PROGBITS 0000100c
+
+## A section that does not fit is still an error after the region rewinds.
+# RUN: not ld.lld a.o -T overflow.t -o /dev/null 2>&1 | FileCheck %s --check-prefix=ERR
+# ERR: error: section '.high' will not fit in region 'ram': overflowed by 4 bytes
+
+#--- a.s
+## Not .text and .data: clang's assembler gives those 16-byte alignment,
+## and even empty ones take up room, so the scripts discard them. lld also
+## makes a MIPS .got even in a static link, unlike GNU ld; it is discarded too.
+.section .code,"ax"
+.globl __start
+__start: .word 1
+.section .high,"a"
+.word 2
+.section .ovl,"ax"
+.word 3, 4, 5
+.section .rw,"aw"
+.word 6
+
+#--- fwd.t
+MEMORY { ram (rwx) : ORIGIN = 0x1000, LENGTH = 0x1000 }
+SECTIONS {
+  .high 0x1800 : { *(.high) } > ram
+  .code 0x1000 : { *(.code) } > ram
+  .rw : { *(.rw) } > ram
+  /DISCARD/ : { *(.text .data .bss .got) *(.MIPS.abiflags) *(.reginfo) *(.ovl) }
+}
+
+#--- ovl.t
+MEMORY { ram (rwx) : ORIGIN = 0x1000, LENGTH = 0x1000 }
+SECTIONS {
+  OVERLAY data_end : { .ovl0 { *(.ovl) } .ovl1 { *(.high) } }
+}
+SECTIONS {
+  ## AT: lld does not yet take an explicit address as the LMA when the
+  ## previous section in the region has a different LMA, as GNU ld does.
+  .code 0x1000 : AT(0x1000) { *(.code) } > ram
+  .rw : { *(.rw) } > ram
+  data_end = .;
+  /DISCARD/ : { *(.text .data .bss .got) *(.MIPS.abiflags) *(.reginfo) }
+}
+
+#--- member.t
+MEMORY { ram (rwx) : ORIGIN = 0x1000, LENGTH = 0x1000 }
+SECTIONS {
+  OVERLAY : { .ovl0 { *(.ovl) } .ovl1 { *(.high) } } > ram
+  .code : { *(.code) } > ram
+  /DISCARD/ : { *(.text .data .bss .got) *(.MIPS.abiflags) *(.reginfo) *(.rw) }
+}
+
+#--- overflow.t
+MEMORY { ram (rwx) : ORIGIN = 0x1000, LENGTH = 0x1000 }
+SECTIONS {
+  .high 0x1ffc + 4 : { *(.high) } > ram
+  .code 0x1000 : { *(.code) } > ram
+  /DISCARD/ : { *(.text .data .bss .got) *(.MIPS.abiflags) *(.reginfo) *(.ovl) *(.rw) }
+}

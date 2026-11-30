@@ -216,8 +216,9 @@ MipsOptionsSection<ELFT>::create(Ctx &ctx) {
 
 // MIPS .reginfo section.
 template <class ELFT>
-MipsReginfoSection<ELFT>::MipsReginfoSection(Ctx &ctx, Elf_Mips_RegInfo reginfo)
-    : SyntheticSection(ctx, ".reginfo", SHT_MIPS_REGINFO, SHF_ALLOC, 4),
+MipsReginfoSection<ELFT>::MipsReginfoSection(Ctx &ctx, Elf_Mips_RegInfo reginfo,
+                                             uint64_t flags)
+    : SyntheticSection(ctx, ".reginfo", SHT_MIPS_REGINFO, flags, 4),
       reginfo(reginfo) {
   this->entsize = sizeof(Elf_Mips_RegInfo);
 }
@@ -243,9 +244,13 @@ MipsReginfoSection<ELFT>::create(Ctx &ctx) {
   if (sections.empty())
     return nullptr;
 
+  // The output is loaded if any input is, as with GNU ld's output section.
+  // gas for embedded targets emits .reginfo without SHF_ALLOC.
   Elf_Mips_RegInfo reginfo = {};
+  uint64_t flags = 0;
   for (InputSectionBase *sec : sections) {
     sec->markDead();
+    flags |= sec->flags & SHF_ALLOC;
 
     if (sec->content().size() != sizeof(Elf_Mips_RegInfo)) {
       Err(ctx) << sec->file << ": invalid size of .reginfo section";
@@ -257,7 +262,7 @@ MipsReginfoSection<ELFT>::create(Ctx &ctx) {
     sec->getFile<ELFT>()->mipsGp0 = r->ri_gp_value;
   };
 
-  return std::make_unique<MipsReginfoSection<ELFT>>(ctx, reginfo);
+  return std::make_unique<MipsReginfoSection<ELFT>>(ctx, reginfo, flags);
 }
 
 InputSection *elf::createInterpSection(Ctx &ctx) {

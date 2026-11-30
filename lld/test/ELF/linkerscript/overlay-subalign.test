@@ -1,0 +1,57 @@
+# REQUIRES: mips
+## OVERLAY takes SUBALIGN after NOCROSSREFS and AT, as in GNU ld:
+##   OVERLAY [start] : [NOCROSSREFS] [AT(ldaddr)] [SUBALIGN(align)] { ... }
+## It applies to every section in the overlay. PS1 overlay scripts for
+## nugget's ps-exe.ld use "OVERLAY __bss_end : NOCROSSREFS SUBALIGN(4)".
+## The addresses below match GNU ld 2.47.
+
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: llvm-mc -filetype=obj -triple=mipsel a.s -o a.o
+
+# RUN: ld.lld a.o -T all.t -o all
+# RUN: llvm-readelf -S -l all | FileCheck %s --check-prefix=ALL
+# ALL:      .ovl0 PROGBITS 00001000 {{[0-9a-f]+}} 000005 00 A 0 0 4
+# ALL-NEXT: .ovl1 PROGBITS 00001000 {{[0-9a-f]+}} 000005 00 A 0 0 4
+# ALL:      LOAD {{.*}} 0x00001000 0x00002000 0x00005 0x00005 R
+# ALL-NEXT: LOAD {{.*}} 0x00001000 0x00002005 0x00005 0x00005 R
+
+# RUN: ld.lld a.o -T only.t -o only
+# RUN: llvm-readelf -S only | FileCheck %s --check-prefix=ONLY
+# ONLY:      .ovl0 PROGBITS 00001000 {{[0-9a-f]+}} 000005 00 A 0 0 4
+# ONLY-NEXT: .ovl1 PROGBITS 00001000 {{[0-9a-f]+}} 000005 00 A 0 0 4
+
+## Each input section starts at a multiple of the SUBALIGN value.
+# RUN: llvm-readelf -x .ovl0 only | FileCheck %s --check-prefix=BYTES
+# BYTES: 0x00001000 01000000 02
+
+# RUN: not ld.lld a.o -T bad.t 2>&1 | FileCheck %s --check-prefix=BAD
+# BAD: error: bad.t:1: alignment must be power of 2
+
+#--- a.s
+.section .a1,"a"
+.byte 1
+.section .a2,"a"
+.byte 2
+.section .b1,"a"
+.byte 3
+.section .b2,"a"
+.byte 4
+
+#--- all.t
+SECTIONS {
+  OVERLAY 0x1000 : NOCROSSREFS AT(0x2000) SUBALIGN(4) {
+    .ovl0 { *(.a1) *(.a2) }
+    .ovl1 { *(.b1) *(.b2) }
+  }
+}
+
+#--- only.t
+SECTIONS {
+  OVERLAY 0x1000 : SUBALIGN(4) {
+    .ovl0 { *(.a1) *(.a2) }
+    .ovl1 { *(.b1) *(.b2) }
+  }
+}
+
+#--- bad.t
+SECTIONS { OVERLAY 0x1000 : SUBALIGN(3) { .ovl0 { *(.a1) } } }

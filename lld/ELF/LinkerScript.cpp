@@ -168,6 +168,7 @@ OutputDesc *LinkerScript::getOrCreateOutputSection(StringRef name) {
 static void expandMemoryRegion(MemoryRegion *memRegion, uint64_t size,
                                StringRef secName) {
   memRegion->curPos += size;
+  memRegion->maxPos = std::max(memRegion->maxPos, memRegion->curPos);
 }
 
 void LinkerScript::expandMemoryRegions(uint64_t size) {
@@ -1191,9 +1192,16 @@ bool LinkerScript::assignOffsets(OutputSection *sec) {
     // expression so that it now starts past the current curPos of the enclosing
     // region, we need to expand the current region to account for the space
     // between the previous section, if any, and the start of this section.
+    //
+    // An explicit address below curPos moves the region back to it, as in GNU
+    // ld, so that the next section in the region follows this one. Sections
+    // in an OVERLAY share an address and grow the region by the largest, so
+    // they are left alone.
     if (state->memRegion && state->memRegion->curPos < dot)
       expandMemoryRegion(state->memRegion, dot - state->memRegion->curPos,
                          sec->name);
+    else if (state->memRegion && sec->addrExpr && !sec->inOverlay)
+      state->memRegion->curPos = dot;
   }
 
   state->outSec = sec;
@@ -1525,6 +1533,7 @@ LinkerScript::AddressState::AddressState(const LinkerScript &script) {
   for (auto &mri : script.memoryRegions) {
     MemoryRegion *mr = mri.second;
     mr->curPos = (mr->origin)().getValue();
+    mr->maxPos = mr->curPos;
   }
 }
 
@@ -1821,7 +1830,7 @@ void LinkerScript::printMemoryUsage(raw_ostream& os) {
   os << "Memory region         Used Size  Region Size  %age Used\n";
   for (auto &pair : memoryRegions) {
     MemoryRegion *m = pair.second;
-    uint64_t usedLength = m->curPos - m->getOrigin();
+    uint64_t usedLength = m->maxPos - m->getOrigin();
     os << right_justify(m->name, 16) << ": ";
     printSize(usedLength);
     uint64_t length = m->getLength();

@@ -1,0 +1,26 @@
+# REQUIRES: mips
+## Link with nugget's cpe.ld, unchanged. See nugget-ps-exe.test for why
+## .reginfo is removed from the input.
+
+# RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o %t.o
+# RUN: llvm-objcopy -R .reginfo %t.o
+# RUN: ld.lld %t.o -T %S/Inputs/nugget/nooverlay.ld -T %S/Inputs/nugget/cpe.ld \
+# RUN:   -static --gc-sections --oformat=elf32-littlemips -o %t.elf
+# RUN: llvm-readelf -S %t.elf | FileCheck %s
+# RUN: llvm-readelf -x .CPE_Header %t.elf | FileCheck %s --check-prefix=HEX
+
+## The CPE header sits right before the load address.
+# CHECK:      .CPE_Header PROGBITS 8000ffea {{[0-9a-f]+}} 000016
+# CHECK-NEXT: .text       PROGBITS 80010000 {{[0-9a-f]+}} 000030
+
+## GNU ld has .data at 0x80010030 with size 4, .data1 at 0x80010034, and a
+## size field of 0x35. lld's MIPS .got (8 bytes, 16-byte aligned) goes into
+## .data through KEEP(*(.got)), which grows it to 0x18.
+# CHECK-NEXT: .rodata     PROGBITS 80010030 {{[0-9a-f]+}} 000000
+# CHECK-NEXT: .data       PROGBITS 80010030 {{[0-9a-f]+}} 000018
+# CHECK-NEXT: .data1      PROGBITS 80010048 {{[0-9a-f]+}} 000001
+
+## "CPE", version 1, then the entry point (0x80010000), a load chunk at
+## 0x80010000 and its size (__ftext_len + __fdata_len).
+# HEX:      0x8000ffea 43504501 08000390 00000001 80010000
+# HEX-NEXT: 0x8000fffa 01804800 0000

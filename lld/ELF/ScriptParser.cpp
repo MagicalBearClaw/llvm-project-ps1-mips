@@ -83,6 +83,8 @@ private:
   void readSectionAddressType(OutputSection *cmd);
   OutputDesc *readOverlaySectionDescription();
   OutputDesc *readOutputSectionDescription(StringRef outSec);
+  void readOutputSectionCommands(OutputSection *osec);
+  void readOutputSectionFill(OutputSection *osec);
   SmallVector<SectionCommand *, 0> readOverlay();
   SectionClassDesc *readSectionClassDescription();
   StringRef readSectionClassName();
@@ -494,7 +496,8 @@ void ScriptParser::readOutputFormat() {
   ctx.arg.bfdname = s;
 
   if (s == "binary") {
-    ctx.arg.oFormatBinary = true;
+    if (!ctx.arg.oFormatOnCommandLine)
+      ctx.arg.oFormatBinary = true;
     return;
   }
 
@@ -559,6 +562,8 @@ void ScriptParser::readSearchDir() {
 // This reads an overlay description. Overlays are used to describe output
 // sections that use the same virtual memory range and normally would trigger
 // linker's sections sanity check failures.
+static Expr checkAlignment(Ctx &ctx, Expr e, std::string &loc);
+
 // https://sourceware.org/binutils/docs/ld/Overlay-Description.html#Overlay-Description
 SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
   Expr addrExpr;
@@ -568,6 +573,10 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
   }
   bool noCrossRefs = consume("NOCROSSREFS");
   Expr lmaExpr = consume("AT") ? readParenExpr() : Expr{};
+  std::string location = getCurrentLocation();
+  Expr subalignExpr = consume("SUBALIGN")
+                          ? checkAlignment(ctx, readParenExpr(), location)
+                          : Expr{};
   expect("{");
 
   SmallVector<SectionCommand *, 0> v;
@@ -577,6 +586,7 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
     // starting from the base load address.
     OutputDesc *osd = readOverlaySectionDescription();
     osd->osec.addrExpr = addrExpr;
+    osd->osec.subalignExpr = subalignExpr;
     if (prev) {
       osd->osec.lmaExpr = [=] { return prev->getLMA() + prev->size; };
     } else {
@@ -998,10 +1008,13 @@ OutputDesc *ScriptParser::readOverlaySectionDescription() {
   OutputDesc *osd =
       ctx.script->createOutputSection(readName(), getCurrentLocation());
   osd->osec.inOverlay = true;
+  size_t symbolsReferenced = ctx.script->referencedSymbols.size();
   expect("{");
-  while (auto tok = till("}"))
-    osd->osec.commands.push_back(readInputSectionDescription(tok));
+  readOutputSectionCommands(&osd->osec);
   osd->osec.phdrs = readOutputSectionPhdrs();
+  readOutputSectionFill(&osd->osec);
+  if (ctx.script->referencedSymbols.size() > symbolsReferenced)
+    osd->osec.expressionsUseSymbols = true;
   return osd;
 }
 
@@ -1032,7 +1045,33 @@ OutputDesc *ScriptParser::readOutputSectionDescription(StringRef outSec) {
   if (consume("ONLY_IF_RW"))
     osec->constraint = ConstraintKind::ReadWrite;
   expect("{");
+  readOutputSectionCommands(osec);
 
+  if (consume(">"))
+    osec->memoryRegionName = std::string(readName());
+
+  if (consume("AT")) {
+    expect(">");
+    osec->lmaRegionName = std::string(readName());
+  }
+
+  if (osec->lmaExpr && !osec->lmaRegionName.empty())
+    ErrAlways(ctx) << "section can't have both LMA and a load region";
+
+  osec->phdrs = readOutputSectionPhdrs();
+  readOutputSectionFill(osec);
+
+  // Consume optional comma following output section command.
+  consume(",");
+
+  if (ctx.script->referencedSymbols.size() > symbolsReferenced)
+    osec->expressionsUseSymbols = true;
+  return cmd;
+}
+
+// The commands between the braces of an output section description, or of a
+// section in an OVERLAY; the opening brace has been read.
+void ScriptParser::readOutputSectionCommands(OutputSection *osec) {
   while (auto tok = till("}")) {
     if (tok == ";") {
       // Empty commands are allowed. Do nothing here.
@@ -1071,33 +1110,16 @@ OutputDesc *ScriptParser::readOutputSectionDescription(StringRef outSec) {
       osec->commands.push_back(isd);
     }
   }
+}
 
-  if (consume(">"))
-    osec->memoryRegionName = std::string(readName());
-
-  if (consume("AT")) {
-    expect(">");
-    osec->lmaRegionName = std::string(readName());
-  }
-
-  if (osec->lmaExpr && !osec->lmaRegionName.empty())
-    ErrAlways(ctx) << "section can't have both LMA and a load region";
-
-  osec->phdrs = readOutputSectionPhdrs();
-
+// An optional "=fillexp" after an output section or a section in an OVERLAY.
+void ScriptParser::readOutputSectionFill(OutputSection *osec) {
   if (peek() == "=" || peek().starts_with("=")) {
     lexState = State::Expr;
     consume("=");
     osec->filler = readFill();
     lexState = State::Script;
   }
-
-  // Consume optional comma following output section command.
-  consume(",");
-
-  if (ctx.script->referencedSymbols.size() > symbolsReferenced)
-    osec->expressionsUseSymbols = true;
-  return cmd;
 }
 
 // Reads a `=<fillexp>` expression and returns its value as a big-endian number.
