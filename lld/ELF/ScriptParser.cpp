@@ -614,6 +614,27 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
     ctx.script->noCrossRefs.push_back(std::move(cmd));
   }
 
+  // As in GNU ld, provide __load_start_<name> and __load_stop_<name> for each
+  // section: its load address and the end of it. <name> is the section name
+  // without the characters that cannot appear in a C identifier.
+  SmallVector<SectionCommand *, 0> loadSymbols;
+  for (SectionCommand *cmd : v) {
+    OutputSection *osec = &cast<OutputDesc>(cmd)->osec;
+    std::string name;
+    for (char c : osec->name)
+      if (isAlnum(c) || c == '_')
+        name += c;
+    auto provide = [&](StringRef prefix, Expr e) {
+      auto *assign = make<SymbolAssignment>(ctx.saver.save(prefix + name), e,
+                                            ctx.scriptSymOrderCounter++,
+                                            getCurrentLocation());
+      assign->provide = true;
+      loadSymbols.push_back(assign);
+    };
+    provide("__load_start_", [=] { return osec->getLMA(); });
+    provide("__load_stop_", [=] { return osec->getLMA() + osec->size; });
+  }
+
   // According to the specification, at the end of the overlay, the location
   // counter should be equal to the overlay base address plus size of the
   // largest section seen in the overlay.
@@ -625,6 +646,7 @@ SmallVector<SectionCommand *, 0> ScriptParser::readOverlay() {
     return addrExpr().getValue() + max;
   };
   v.push_back(make<SymbolAssignment>(".", moveDot, 0, getCurrentLocation()));
+  v.append(loadSymbols.begin(), loadSymbols.end());
   return v;
 }
 

@@ -1,0 +1,57 @@
+# REQUIRES: mips
+## For each section in an OVERLAY, GNU ld provides __load_start_<name> and
+## __load_stop_<name>: its load address and the end of it. <name> is the
+## section name without the characters that cannot appear in a C identifier.
+## As with PROVIDE, they are defined only when referenced and not defined
+## elsewhere. Psy-Q style overlay loaders copy each overlay in with them.
+## The values below match GNU ld 2.47.
+
+# RUN: rm -rf %t && split-file %s %t && cd %t
+# RUN: llvm-mc -filetype=obj -triple=mipsel a.s -o a.o
+# RUN: llvm-mc -filetype=obj -triple=mipsel ref.s -o ref.o
+# RUN: llvm-mc -filetype=obj -triple=mipsel def.s -o def.o
+# RUN: ld.lld a.o ref.o -T a.t -o a
+# RUN: llvm-readelf -s a | FileCheck %s
+# RUN: ld.lld a.o ref.o def.o -T a.t -o def
+# RUN: llvm-readelf -s def | FileCheck %s --check-prefix=DEF
+
+# CHECK-DAG: 00002000 0 NOTYPE GLOBAL DEFAULT ABS __load_start_ovl0
+# CHECK-DAG: 00002008 0 NOTYPE GLOBAL DEFAULT ABS __load_stop_ovl0
+# CHECK-DAG: 00002008 0 NOTYPE GLOBAL DEFAULT ABS __load_start_ovl1
+# CHECK-DAG: 0000200c 0 NOTYPE GLOBAL DEFAULT ABS __load_stop_ovl1
+
+## Unreferenced, so not defined.
+# CHECK-NOT: __load_start_unused
+
+## A definition in an object wins.
+# DEF: 00003000 0 NOTYPE GLOBAL DEFAULT {{[0-9]+}} __load_stop_ovl1
+
+#--- a.s
+.section .a,"a"
+.word 1, 2
+.section .b,"a"
+.word 3
+.section .c,"a"
+.word 4
+
+#--- ref.s
+.data
+.word __load_start_ovl0, __load_stop_ovl0, __load_start_ovl1, __load_stop_ovl1
+
+#--- def.s
+.section .def,"a"
+.globl __load_stop_ovl1
+__load_stop_ovl1:
+.word 0
+
+#--- a.t
+SECTIONS {
+  OVERLAY 0x1000 : AT(0x2000) {
+    .ovl0 { *(.a) }
+    .ovl.1 { *(.b) }
+    .unused { *(.c) }
+  }
+  .data : { *(.data) }
+  .def 0x3000 : { *(.def) }
+  /DISCARD/ : { *(.MIPS.abiflags) *(.reginfo) }
+}
