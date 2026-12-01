@@ -10,10 +10,12 @@
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o main.o
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx ovl0.s -o ovl0.o
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx ovl1.s -o ovl1.o
+# RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx loader.s -o loader.o
 # RUN: llvm-objcopy -R .reginfo main.o
 # RUN: llvm-objcopy -R .reginfo ovl0.o
 # RUN: llvm-objcopy -R .reginfo ovl1.o
-# RUN: ld.lld main.o ovl0.o ovl1.o -T overlay.ld -T %S/Inputs/nugget/ps-exe.ld \
+# RUN: llvm-objcopy -R .reginfo loader.o
+# RUN: ld.lld main.o ovl0.o ovl1.o loader.o -T overlay.ld -T %S/Inputs/nugget/ps-exe.ld \
 # RUN:   -static --gc-sections --oformat=elf32-littlemips -o a.elf
 # RUN: llvm-readelf -S -l a.elf | FileCheck %s
 # RUN: llvm-nm -n a.elf | FileCheck %s --check-prefix=SYM
@@ -37,6 +39,13 @@
 # SYM: 80010820 {{.}} __heap_base
 # SYM: 80010820 T __ovl1_end
 
+## The loader's table of load addresses, provided for each overlay section.
+# RUN: llvm-readelf -s a.elf | FileCheck %s --check-prefix=LOAD
+# LOAD-DAG: 80010808 0 NOTYPE GLOBAL DEFAULT ABS __load_start_ovl0
+# LOAD-DAG: 80010814 0 NOTYPE GLOBAL DEFAULT ABS __load_stop_ovl0
+# LOAD-DAG: 80010814 0 NOTYPE GLOBAL DEFAULT ABS __load_start_ovl1
+# LOAD-DAG: 8001082c 0 NOTYPE GLOBAL DEFAULT ABS __load_stop_ovl1
+
 #--- ovl0.s
   .section .text.ovl0,"ax",@progbits
   .globl ovl0_entry
@@ -52,6 +61,12 @@ ovl1_entry:
   addiu $v0, $zero, 2
   .section .rodata.ovl1,"a",@progbits
   .asciz "overlay one"
+
+#--- loader.s
+## A table for an overlay loader. .data.* is kept by ps-exe.ld.
+  .section .data.ovltab,"aw",@progbits
+  .word __load_start_ovl0, __load_stop_ovl0
+  .word __load_start_ovl1, __load_stop_ovl1
 
 #--- overlay.ld
 __heap_base = MAX(__ovl0_end, __ovl1_end);
