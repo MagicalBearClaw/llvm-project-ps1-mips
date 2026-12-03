@@ -132,6 +132,10 @@ public:
 };
 } // end namespace
 
+bool MIPS_MC::usesEmbeddedELFSectionDefaults(const Triple &TT) {
+  return TT.isOSPSX();
+}
+
 /// Select the Mips CPU for the given triple and cpu name.
 StringRef MIPS_MC::selectMipsCPU(const Triple &TT, StringRef CPU) {
   if (CPU.empty() || CPU == "generic") {
