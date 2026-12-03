@@ -62,6 +62,12 @@ namespace MIPS_MC {
 void initLLVMToCVRegMapping(MCRegisterInfo *MRI);
 
 StringRef selectMipsCPU(const Triple &TT, StringRef CPU);
+
+/// Whether objects for \p TT follow gas's embedded-ELF section defaults
+/// (tc-mips.c md_begin, for TARGET_OS "elf*"): .reginfo is not SHF_ALLOC, and
+/// .text, .data and .bss get no 16-byte minimum alignment. Only psx opts in,
+/// so the output for every other triple stays as it was.
+bool usesEmbeddedELFSectionDefaults(const Triple &TT);
 }
 
 } // End llvm namespace

@@ -946,7 +946,9 @@ void MipsTargetELFStreamer::finish() {
   const MCObjectFileInfo &OFI = *MCA.getContext().getObjectFileInfo();
   MCELFStreamer &S = getStreamer();
 
-  // .bss, .text and .data are always at least 16-byte aligned.
+  // .text, .data and .bss are always emitted. Hosted targets make them at
+  // least 16-byte aligned. Like gas for embedded ELF, psx only keeps .text
+  // word-aligned and otherwise uses the alignment the contents ask for.
   MCSection &TextSection = *OFI.getTextSection();
   S.switchSection(&TextSection);
   MCSection &DataSection = *OFI.getDataSection();
@@ -954,9 +956,13 @@ void MipsTargetELFStreamer::finish() {
   MCSection &BSSSection = *OFI.getBSSSection();
   S.switchSection(&BSSSection);
 
-  TextSection.ensureMinAlignment(Align(16));
-  DataSection.ensureMinAlignment(Align(16));
-  BSSSection.ensureMinAlignment(Align(16));
+  if (MIPS_MC::usesEmbeddedELFSectionDefaults(STI.getTargetTriple())) {
+    TextSection.ensureMinAlignment(Align(4));
+  } else {
+    TextSection.ensureMinAlignment(Align(16));
+    DataSection.ensureMinAlignment(Align(16));
+    BSSSection.ensureMinAlignment(Align(16));
+  }
 
   if (RoundSectionSizes) {
     // Make sections sizes a multiple of the alignment. This is useful for

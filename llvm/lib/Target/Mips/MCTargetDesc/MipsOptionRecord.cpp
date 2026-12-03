@@ -9,6 +9,7 @@
 #include "MipsOptionRecord.h"
 #include "MipsABIInfo.h"
 #include "MipsELFStreamer.h"
+#include "MipsMCTargetDesc.h"
 #include "MipsTargetStreamer.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAssembler.h"
@@ -50,8 +51,14 @@ void MipsRegInfoRecord::EmitMipsOptionRecord() {
     Streamer->emitInt32(ri_cprmask[3]);
     Streamer->emitIntValue(ri_gp_value, 8);
   } else {
-    MCSectionELF *Sec = Context.getELFSection(".reginfo", ELF::SHT_MIPS_REGINFO,
-                                              ELF::SHF_ALLOC, 24);
+    // The ABI asks for .reginfo to be loaded. gas skips that for embedded
+    // targets, and so does psx: the PS1 never reads it at run time.
+    unsigned Flags =
+        MIPS_MC::usesEmbeddedELFSectionDefaults(Context.getTargetTriple())
+            ? 0
+            : ELF::SHF_ALLOC;
+    MCSectionELF *Sec =
+        Context.getELFSection(".reginfo", ELF::SHT_MIPS_REGINFO, Flags, 24);
     Sec->setAlignment(MTS->getABI().IsN32() ? Align(8) : Align(4));
     Streamer->switchSection(Sec);
 
