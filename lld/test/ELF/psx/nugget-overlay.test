@@ -4,17 +4,12 @@
 ## after .bss. This needs OVERLAY's SUBALIGN, commands inside overlay sections
 ## and the memory region moving back to .text's explicit address. Addresses
 ## and symbols match GNU ld 2.47 with the same objects.
-## See nugget-ps-exe.test for why .reginfo is removed from the inputs.
 
 # RUN: rm -rf %t && split-file %s %t && cd %t
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o main.o
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx ovl0.s -o ovl0.o
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx ovl1.s -o ovl1.o
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx loader.s -o loader.o
-# RUN: llvm-objcopy -R .reginfo main.o
-# RUN: llvm-objcopy -R .reginfo ovl0.o
-# RUN: llvm-objcopy -R .reginfo ovl1.o
-# RUN: llvm-objcopy -R .reginfo loader.o
 # RUN: ld.lld main.o ovl0.o ovl1.o loader.o -T overlay.ld -T %S/Inputs/nugget/ps-exe.ld \
 # RUN:   -static --gc-sections --oformat=elf32-littlemips -o a.elf
 # RUN: llvm-readelf -S -l a.elf | FileCheck %s

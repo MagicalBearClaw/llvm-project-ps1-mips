@@ -18,6 +18,12 @@ load address and symbol value, and on what `--gc-sections` removes, for
 `ps-exe.ld`, `cpe.ld` and a Psy-Q style overlay script. The PS-X EXE header is
 identical. The remaining differences are listed below.
 
+The tests assemble their inputs with clang's integrated assembler. For psx it
+follows gas's embedded-ELF section rules (MIC-134): `.reginfo` is not loaded,
+and `.text`, `.data` and `.bss` get only the alignment their contents need
+(`.text` at least 4), not 16. clang objects therefore lay out like gas objects.
+`llvm/test/MC/Mips/ps1/embedded-elf-sections.s` covers this.
+
 ## Fixed in lld (MIC-27)
 
 These are generic lld changes, each with a test under `lld/test/ELF/`.
@@ -39,8 +45,6 @@ region moves backwards.
 
 | Difference | Effect | Ticket |
 |---|---|---|
-| clang's assembler marks `.reginfo` `SHF_ALLOC`, so lld loads it; gas does not. | 24 bytes in RAM after `.text`; `.data` and the header size move. | MIC-134 |
-| clang's assembler gives `.text`, `.data` and `.bss` 16-byte alignment, even when empty; gas does not. | Up to 12 bytes of padding per object. | MIC-134 |
 | lld emits the MIPS `.got` header (8 bytes) and `_gp` in every static link. | In `.data` through `KEEP(*(.got))`: 8 bytes of padding change in a PS-X EXE; in a CPE, `.data` grows and the header size changes. | MIC-135 |
 | With no `AT`, GNU ld uses an explicit address as the LMA. lld keeps the previous section's LMA offset within a region. | Not hit by nugget's scripts. | MIC-136 |
 | lld fills gaps between code sections with `sigrie 1` (`0x04170001`); GNU ld writes zeros. | Never executed. On the R3000A it raises a Reserved Instruction exception. Kept. | — |
@@ -48,6 +52,7 @@ region moves backwards.
 | lld keeps empty output sections that only assign symbols (`.scratchpad`) and the non-loaded `.pdr`. | No bytes in the image. | — |
 | Some script symbols are absolute in one linker and section-relative in the other (`nm` shows `A` against `R`/`D`/`T`). | Same values. | — |
 | lld aligns segments in the file to 64 KiB, GNU ld to 4 KiB. | ELF file offsets only; images are built from load addresses. | — |
+| The `.reginfo` register masks differ: clang counts `$zero`, gas does not, and gas counts `$gp` for address loads it could have made `$gp`-relative under its default `-G 8`. gas writes entry size 1, clang 24. | `.reginfo` is not loaded and nothing on the PS1 reads it. | — |
 
 ## Testing lld
 

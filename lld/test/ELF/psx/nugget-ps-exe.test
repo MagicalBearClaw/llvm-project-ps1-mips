@@ -3,15 +3,14 @@
 ## symbols, the header and the image match GNU ld 2.47 with the same objects,
 ## except where noted.
 ##
-## .reginfo is removed from the input: gas for nugget's mipsel-none-elf
-## does not load it, and clang's assembler will not either once it follows
-## gas there (MIC-134). mips-reginfo-flags.test covers a loaded .reginfo.
+## The objects come from clang's assembler, whose psx .reginfo is not loaded,
+## as with gas for nugget's mipsel-none-elf. mips-reginfo-flags.test covers a
+## loaded .reginfo.
 
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o %t.o
-# RUN: llvm-objcopy -R .reginfo %t.o
 # RUN: ld.lld %t.o -T %S/Inputs/nugget/nooverlay.ld -T %S/Inputs/nugget/ps-exe.ld \
 # RUN:   -static --gc-sections --oformat=elf32-littlemips -o %t.elf
-# RUN: llvm-readelf -h -S %t.elf | FileCheck %s
+# RUN: llvm-readelf -h -S -l %t.elf | FileCheck %s
 # RUN: llvm-nm -n %t.elf | FileCheck %s --check-prefix=SYM
 # RUN: llvm-readelf -x .PSX_EXE_Header -x .data %t.elf | FileCheck %s --check-prefix=HEX
 
@@ -24,6 +23,12 @@
 # CHECK-NEXT: .rodata         PROGBITS 80010030 {{[0-9a-f]+}} 000000
 # CHECK-NEXT: .data           PROGBITS 80010030 {{[0-9a-f]+}} 0007d0
 # CHECK-NEXT: .sbss           NOBITS   80010800 {{[0-9a-f]+}} 000008
+
+## .reginfo is kept, as GNU ld keeps it, but is not part of the image.
+# CHECK:      .reginfo        MIPS_REGINFO 00000000 {{[0-9a-f]+}} 000018 18 0 0 4
+# CHECK:      Program Headers:
+# CHECK-NOT:  REGINFO
+# CHECK:      Section to Segment mapping:
 
 ## --gc-sections drops the unused function and string.
 # SYM-NOT: unused

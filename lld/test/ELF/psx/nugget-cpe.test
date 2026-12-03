@@ -1,9 +1,7 @@
 # REQUIRES: mips
-## Link with nugget's cpe.ld, unchanged. See nugget-ps-exe.test for why
-## .reginfo is removed from the input.
+## Link with nugget's cpe.ld, unchanged.
 
 # RUN: llvm-mc -filetype=obj -triple=mipsel-sony-psx %S/Inputs/program.s -o %t.o
-# RUN: llvm-objcopy -R .reginfo %t.o
 # RUN: ld.lld %t.o -T %S/Inputs/nugget/nooverlay.ld -T %S/Inputs/nugget/cpe.ld \
 # RUN:   -static --gc-sections --oformat=elf32-littlemips -o %t.elf
 # RUN: llvm-readelf -S %t.elf | FileCheck %s
