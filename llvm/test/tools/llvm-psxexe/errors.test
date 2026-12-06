@@ -1,0 +1,41 @@
+## Inputs and options llvm-psxexe rejects.
+
+# RUN: not llvm-psxexe %s -o %t.exe 2>&1 | FileCheck %s --check-prefix=NOTELF
+# NOTELF: llvm-psxexe: error: '{{.*}}errors.test': The file was not recognized as a valid object file
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -DDATA=ELFDATA2MSB -o %t.be.elf
+# RUN: not llvm-psxexe %t.be.elf -o %t.exe 2>&1 | FileCheck %s --check-prefix=BE
+# BE: error: '{{.*}}.be.elf': not a 32-bit little-endian ELF file
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -DMACHINE=EM_386 -o %t.x86.elf
+# RUN: not llvm-psxexe %t.x86.elf -o %t.exe 2>&1 | FileCheck %s --check-prefix=MACHINE
+# MACHINE: error: '{{.*}}.x86.elf': not a MIPS ELF file
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -DTYPE=ET_REL -o %t.rel.o
+# RUN: not llvm-psxexe %t.rel.o -o %t.exe 2>&1 | FileCheck %s --check-prefix=REL
+# REL: error: '{{.*}}.rel.o': not an executable; link it first
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -o %t.elf
+# RUN: not llvm-psxexe %t.elf -R .text -R .data -R .ovl -o %t.exe 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=EMPTY
+# EMPTY: error: '{{.*}}.elf': no loaded sections with contents
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -DBSSNAME=other -o %t.nobss.elf
+# RUN: not llvm-psxexe %t.nobss.elf --bss -o %t.exe 2>&1 | FileCheck %s --check-prefix=NOBSS
+# NOBSS: error: --bss: '{{.*}}.nobss.elf' does not define __bss_start and __bss_end
+
+## The BIOS clears the BSS range a word at a time.
+# RUN: yaml2obj %p/Inputs/exe.yaml -DBSSEND=0x80010022 -o %t.odd.elf
+# RUN: not llvm-psxexe %t.odd.elf --bss -o %t.exe 2>&1 | FileCheck %s --check-prefix=ODD
+# ODD: error: --bss: __bss_start and the BSS size must be multiples of 4
+# RUN: yaml2obj %p/Inputs/exe.yaml -DBSSEND=0x80010010 -o %t.neg.elf
+# RUN: not llvm-psxexe %t.neg.elf --bss -o %t.exe 2>&1 | FileCheck %s --check-prefix=NEG
+# NEG: error: --bss: __bss_end is below __bss_start
+
+# RUN: not llvm-psxexe %t.elf --pc=main -o %t.exe 2>&1 | FileCheck %s --check-prefix=NUM
+# NUM: error: --pc: 'main' is not a 32-bit number
+# RUN: not llvm-psxexe %t.elf --sp=0x100000000 -o %t.exe 2>&1 | FileCheck %s --check-prefix=BIG
+# BIG: error: --sp: '0x100000000' is not a 32-bit number
+
+# RUN: not llvm-psxexe %t.elf --region=us -o %t.exe 2>&1 | FileCheck %s --check-prefix=REGION
+# REGION: Cannot find option named 'us'

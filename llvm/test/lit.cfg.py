@@ -273,6 +273,7 @@ tools.extend(
         "llvm-pdbutil",
         "llvm-profdata",
         "llvm-profgen",
+        "llvm-psxexe",
         "llvm-ranlib",
         "llvm-rc",
         "llvm-readelf",

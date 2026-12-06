@@ -1,0 +1,78 @@
+## A linked PS1 program, laid out the way nugget's ps-exe.ld lays one out:
+## code, a NOBITS section between code and data (zero-filled in the image),
+## data, trailing .bss (not in the image), an overlay whose load address
+## differs from its address, the scratchpad (NOBITS, outside main RAM) and a
+## non-loaded section.
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    [[DATA=ELFDATA2LSB]]
+  Type:    [[TYPE=ET_EXEC]]
+  Machine: [[MACHINE=EM_MIPS]]
+  Entry:   0x80010008
+ProgramHeaders:
+  - Type:     PT_LOAD
+    Flags:    [ PF_R, PF_W, PF_X ]
+    FirstSec: .text
+    LastSec:  .data
+    VAddr:    0x80010000
+  - Type:     PT_LOAD
+    Flags:    [ PF_R, PF_X ]
+    FirstSec: .ovl
+    LastSec:  .ovl
+    VAddr:    0x80020000
+    PAddr:    0x80010020
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: 0x80010000
+    Content: "0100000002000000"
+    Size:    [[TEXTSIZE=8]]
+  - Name:    .sdata.gap
+    Type:    SHT_NOBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x80010008
+    Size:    8
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: [[DATAADDR=0x80010010]]
+    Content: "03000000"
+  - Name:    .bss
+    Type:    SHT_NOBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x80010014
+    Size:    0xc
+  - Name:    .ovl
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: 0x80020000
+    Content: "04000000"
+  - Name:    .scratchpad
+    Type:    SHT_NOBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x1f800000
+    Size:    4
+  - Name:    .comment
+    Type:    SHT_PROGBITS
+    Content: "05050505"
+Symbols:
+  - Name:    [[SPNAME=_sp]]
+    Index:   SHN_ABS
+    Binding: STB_GLOBAL
+    Value:   0x801ffff0
+  - Name:    [[SP2NAME=unused_sp]]
+    Index:   SHN_ABS
+    Binding: STB_GLOBAL
+    Value:   0x801fff00
+  - Name:    [[BSSNAME=__bss_start]]
+    Index:   SHN_ABS
+    Binding: STB_GLOBAL
+    Value:   0x80010014
+  - Name:    __bss_end
+    Index:   SHN_ABS
+    Binding: STB_GLOBAL
+    Value:   [[BSSEND=0x80010020]]
+  - Name:    [[UNDEFNAME=__undefined_sp]]
+    Binding: STB_GLOBAL

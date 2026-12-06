@@ -14,6 +14,12 @@
 # RUN: llvm-nm -n %t.elf | FileCheck %s --check-prefix=SYM
 # RUN: llvm-readelf -x .PSX_EXE_Header -x .data %t.elf | FileCheck %s --check-prefix=HEX
 
+## nugget makes the PS-X EXE with objcopy -O binary. llvm-psxexe writes the
+## same header from the ELF's symbols, so the files are identical.
+# RUN: llvm-objcopy -O binary %t.elf %t.objcopy.exe
+# RUN: llvm-psxexe %t.elf -o %t.psxexe.exe
+# RUN: cmp %t.objcopy.exe %t.psxexe.exe
+
 ## --oformat wins over the script's OUTPUT_FORMAT("binary").
 # CHECK: Type: EXEC
 # CHECK: Entry point address: 0x80010000

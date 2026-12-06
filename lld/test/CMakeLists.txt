@@ -64,6 +64,7 @@ if (NOT LLD_BUILT_STANDALONE)
     llvm-otool
     llvm-pdbutil
     llvm-profdata
+    llvm-psxexe
     llvm-readelf
     llvm-readobj
     llvm-strings
