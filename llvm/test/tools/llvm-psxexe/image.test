@@ -1,0 +1,47 @@
+## The image after the header: loaded sections at their load addresses, gaps
+## and NOBITS sections inside it zero-filled, and the size padded to a
+## multiple of 800h. Trailing NOBITS sections, sections outside main RAM with
+## no contents (the scratchpad) and non-loaded sections are not part of it.
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -o %t.elf
+# RUN: llvm-psxexe %t.elf -o %t.exe
+# RUN: wc -c < %t.exe | FileCheck %s --check-prefix=SIZE4K
+# SIZE4K: 4096
+# RUN: od -A x -t x4 -v %t.exe | FileCheck %s
+
+## .text, then .sdata.gap (NOBITS) as zeros, then .data.
+# CHECK:      000800 00000001 00000002 00000000 00000000
+# CHECK-NEXT: 000810 00000003 00000000 00000000 00000000
+## .ovl runs at 0x80020000 but loads at 0x80010020.
+# CHECK-NEXT: 000820 00000004 00000000 00000000 00000000
+## Zero padding to 0x800 bytes of image; .comment is not there.
+# CHECK-NOT:  {{^[0-9a-f]+ .*[1-9a-f]}}
+# CHECK:      001000
+
+## -R/--remove-section leaves a section out, as nugget does for overlays.
+# RUN: llvm-psxexe %t.elf -R .ovl -o %t.noovl.exe
+# RUN: od -A x -t x4 -v -j 0x820 -N 4 %t.noovl.exe | FileCheck %s --check-prefix=NOOVL
+# RUN: llvm-psxexe %t.elf --remove-section=.ovl -o %t.noovl2.exe
+# RUN: cmp %t.noovl.exe %t.noovl2.exe
+# NOOVL: 000820 00000000
+
+## An image of exactly 800h bytes is not padded further; one byte more takes
+## another 800h. 01Ch holds the image size.
+# RUN: yaml2obj %p/Inputs/exe.yaml -DTEXTSIZE=0x800 -DDATAADDR=0x80010800 -o %t.big.elf
+# RUN: llvm-psxexe %t.big.elf -R .ovl -o %t.big.exe
+# RUN: od -A x -t x4 -v -j 0x1c -N 4 %t.big.exe | FileCheck %s --check-prefix=BIG
+# BIG: 00001c 00001000
+# RUN: wc -c < %t.big.exe | FileCheck %s --check-prefix=SIZE6K
+# SIZE6K: 6144
+# RUN: yaml2obj %p/Inputs/exe.yaml -DTEXTSIZE=0x800 -DDATAADDR=0x80010800 -o %t.exact.elf
+# RUN: llvm-psxexe %t.exact.elf -R .ovl -R .data -o %t.exact.exe
+# RUN: od -A x -t x4 -v -j 0x1c -N 4 %t.exact.exe | FileCheck %s --check-prefix=EXACT
+# EXACT: 00001c 00000800
+# RUN: wc -c < %t.exact.exe | FileCheck %s --check-prefix=SIZE4K
+
+## nugget's .bin files come from objcopy -O binary. llvm-objcopy writes the
+## same bytes as GNU objcopy 2.47 (Inputs/exe.gnu-objcopy.bin was made with
+## mipsel-none-elf-objcopy -O binary from this ELF). They are the image
+## llvm-psxexe writes after its header, without the padding.
+# RUN: llvm-objcopy -O binary %t.elf %t.bin
+# RUN: cmp %t.bin %p/Inputs/exe.gnu-objcopy.bin

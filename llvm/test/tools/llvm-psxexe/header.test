@@ -1,0 +1,58 @@
+## Every PS-X EXE header field, with the defaults and with each option.
+## Layout: https://psx-spx.consoledev.net/cdromfileformats/
+
+# RUN: yaml2obj %p/Inputs/exe.yaml -o %t.elf
+
+## Defaults, as nugget's ps-exe.ld writes them: PC is the entry point, $gp,
+## data and BSS are 0, SP is _sp, and there is no region marker.
+# RUN: llvm-psxexe %t.elf -o %t.exe
+# RUN: od -A x -t x4 -v -N 0x800 %t.exe | FileCheck %s --check-prefix=DEFAULT
+# DEFAULT:      000000 582d5350 45584520 00000000 00000000
+# DEFAULT-NEXT: 000010 80010008 00000000 80010000 00000800
+# DEFAULT-NEXT: 000020 00000000 00000000 00000000 00000000
+# DEFAULT-NEXT: 000030 801ffff0 00000000 00000000 00000000
+# DEFAULT-NEXT: 000040 00000000 00000000 00000000 00000000
+## The rest of the header is zero.
+# DEFAULT-NOT:  {{^[0-9a-f]+ .*[1-9a-f]}}
+# DEFAULT:      000800
+
+## Options override PC, $gp, SP and its offset. Numbers take a 0x prefix.
+# RUN: llvm-psxexe %t.elf -o %t.opt.exe --pc=0x80010100 --gp=0x80018000 \
+# RUN:   --sp=0x801ffff0 --sp-offset=16
+# RUN: od -A x -t x4 -v -N 0x40 %t.opt.exe | FileCheck %s --check-prefix=OPTS
+# OPTS:      000010 80010100 80018000 80010000 00000800
+# OPTS:      000030 801ffff0 00000010 00000000 00000000
+
+## SP falls back to __sp (nugget's default), then to 0, which keeps the
+## caller's stack. Undefined symbols do not count.
+# RUN: yaml2obj %p/Inputs/exe.yaml -DSPNAME=other -DSP2NAME=__sp -DUNDEFNAME=_sp -o %t.sp2.elf
+# RUN: llvm-psxexe %t.sp2.elf -o %t.sp2.exe
+# RUN: od -A x -t x4 -v -j 0x30 -N 4 %t.sp2.exe | FileCheck %s --check-prefix=SP2
+# SP2: 000030 801fff00
+# RUN: yaml2obj %p/Inputs/exe.yaml -DSPNAME=other -DUNDEFNAME=__sp -o %t.nosp.elf
+# RUN: llvm-psxexe %t.nosp.elf -o %t.nosp.exe
+# RUN: od -A x -t x4 -v -j 0x30 -N 4 %t.nosp.exe | FileCheck %s --check-prefix=NOSP
+# NOSP: 000030 00000000
+
+## --bss fills 028h/02Ch from __bss_start and __bss_end.
+# RUN: llvm-psxexe %t.elf --bss -o %t.bss.exe
+# RUN: od -A x -t x4 -v -j 0x20 -N 0x10 %t.bss.exe | FileCheck %s --check-prefix=BSS
+# BSS: 000020 00000000 00000000 80010014 0000000c
+
+## --region writes the marker at 04Ch.
+# RUN: llvm-psxexe %t.elf --region=na -o %t.na.exe
+# RUN: od -A x -c -v -j 0x4c -N 0x38 %t.na.exe | FileCheck %s --check-prefix=NA
+# NA:      00004c   S   o   n   y       C   o   m   p   u   t   e   r       E   n
+# NA-NEXT: 00005c   t   e   r   t   a   i   n   m   e   n   t       I   n   c   .
+# NA-NEXT: 00006c       f   o   r       N   o   r   t   h       A   m   e   r   i
+# NA-NEXT: 00007c   c   a       a   r   e   a  \0
+# NA-NEXT: 000084
+# RUN: llvm-psxexe %t.elf --region=jp -o %t.jp.exe
+# RUN: od -A n -c -v -j 0x6c -N 0x10 %t.jp.exe | FileCheck %s --check-prefix=JP
+# JP: f   o   r       J   a   p   a   n       a   r   e   a  \0
+# RUN: llvm-psxexe %t.elf --region=eu -o %t.eu.exe
+# RUN: od -A n -c -v -j 0x6c -N 0x11 %t.eu.exe | FileCheck %s --check-prefix=EU
+# EU: f   o   r       E   u   r   o   p   e       a   r   e   a
+# EU-NEXT: \0
+# RUN: llvm-psxexe %t.elf --region=none -o %t.none.exe
+# RUN: cmp %t.exe %t.none.exe

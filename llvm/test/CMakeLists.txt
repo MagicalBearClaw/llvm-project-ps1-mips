@@ -131,6 +131,7 @@ set(LLVM_TEST_DEPENDS
   llvm-pdbutil
   llvm-profdata
   llvm-profgen
+  llvm-psxexe
   llvm-ranlib
   llvm-rc
   llvm-readobj
