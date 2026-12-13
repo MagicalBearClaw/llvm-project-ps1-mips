@@ -41,6 +41,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H14 | MMIO store width | correct | n/a | MIC-24 (upper bits) |
 | H15 | DMA buffer ordering (plain stores before the MMIO start) | correct (with a barrier) | n/a | none (MIC-12 tests) |
 | H16 | Instruction cache after loading code | n/a (runtime) | n/a | MIC-30 (`__clear_cache`) |
+| H17 | Atomics without LL/SC; traps | correct (MIC-23) | n/a | MIC-30 (runtime `__sync_*`, `__atomic_*`) |
 
 ## H1. GPR load delay
 
@@ -437,6 +438,33 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   R3000A. The psx builtins (MIC-30) need a `__clear_cache` that calls BIOS
   `FlushCache`, and overlay loaders must call it after loading code.
 * Tests: none yet; MIC-30 adds one with its runtime tests.
+
+## H17. Atomics without LL/SC; traps
+
+* **Hardware.** MIPS I has no `ll`/`sc` and no `sync` (all MIPS II), and the
+  R3000A has no conditional trap instructions. Each raises a Reserved
+  Instruction exception. The PS1 has one CPU, so the only concurrency is an
+  interrupt handler on that CPU, and masking interrupts (clear IEc in SR) makes
+  a read-modify-write atomic.
+* **GCC 16** (`-march=r3000`): `__atomic_*` builtins become `__atomic_*_N`
+  calls and `__sync_*` builtins become `__sync_*_N` calls. Aligned atomic loads
+  and stores up to 32 bits stay inline (`lw`/`sw`); 64-bit ones are
+  `__atomic_load_8`/`__atomic_store_8`. `__builtin_trap` is `break`.
+* **LLVM 22.1.8: wrong.** `atomicrmw` and `cmpxchg` on mips1 were inline
+  `ll`/`sc` loops. `atomicrmw uinc_wrap`, `udec_wrap`, `usub_cond` and
+  `usub_sat` failed instruction selection on every MIPS ISA.
+* **LLVM now (MIC-23).** On mips1, `atomicrmw` and `cmpxchg` up to 32 bits are
+  `__sync_*_N` calls; `min`/`max`/`umin`/`umax` use the non-GCC names
+  `__sync_fetch_and_{min,max,umin,umax}_N`. Operations with no libcall
+  (floating point, `uinc_wrap`, ...) are a loop around
+  `__sync_val_compare_and_swap_N`; on MIPS II and later the same loop uses
+  `ll`/`sc`. 64-bit atomics are `__atomic_*_8`, and aligned loads and stores
+  up to 32 bits stay inline, as with GCC. LLVM IR does not record whether the
+  source used `__atomic` or `__sync`, so an `__atomic_fetch_add` that GCC calls
+  `__atomic_fetch_add_4` is `__sync_fetch_and_add_4` here. The runtime
+  (MIC-30) provides both sets. `llvm.trap` and `llvm.debugtrap` are `break`.
+* Tests: [atomics-mips1.ll](../../llvm/test/CodeGen/Mips/ps1/atomics-mips1.ll),
+  [notraps.ll](../../llvm/test/CodeGen/Mips/ps1/notraps.ll).
 
 ## Other differences found during the audit
 

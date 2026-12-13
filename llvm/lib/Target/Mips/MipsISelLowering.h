@@ -503,6 +503,9 @@ class TargetRegisterClass;
       return true;
     }
 
+    AtomicExpansionKind
+    shouldExpandAtomicRMWInIR(AtomicRMWInst *AI) const override;
+
     int getCPURegisterIndex(StringRef Name) const;
 
     ArrayRef<MCPhysReg> getRoundingControlRegisters() const override;
