@@ -423,6 +423,20 @@ MipsTargetLowering::MipsTargetLowering(const MipsTargetMachine &TM,
   else
     setMaxAtomicSizeInBitsSupported(32);
 
+  // MIPS I has no LL/SC (MIPS II). As with GCC, read-modify-write atomics and
+  // cmpxchg up to 32 bits become __sync_* libcalls, which the runtime provides
+  // (on the PlayStation, by masking interrupts). Aligned atomic loads and
+  // stores are single instructions and stay inline.
+  if (!Subtarget.hasMips2()) {
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32})
+      setOperationAction(
+          {ISD::ATOMIC_CMP_SWAP, ISD::ATOMIC_SWAP, ISD::ATOMIC_LOAD_ADD,
+           ISD::ATOMIC_LOAD_SUB, ISD::ATOMIC_LOAD_AND, ISD::ATOMIC_LOAD_OR,
+           ISD::ATOMIC_LOAD_XOR, ISD::ATOMIC_LOAD_NAND, ISD::ATOMIC_LOAD_MIN,
+           ISD::ATOMIC_LOAD_MAX, ISD::ATOMIC_LOAD_UMIN, ISD::ATOMIC_LOAD_UMAX},
+          VT, LibCall);
+  }
+
   setMinFunctionAlignment(Subtarget.isGP64bit() ? Align(8) : Align(4));
 
   // The arguments on the stack are defined in terms of 4-byte slots on O32
@@ -2727,6 +2741,29 @@ SDValue MipsTargetLowering::lowerATOMIC_FENCE(SDValue Op,
   }
 
   return Op;
+}
+
+TargetLowering::AtomicExpansionKind
+MipsTargetLowering::shouldExpandAtomicRMWInIR(AtomicRMWInst *AI) const {
+  // These have an LL/SC expansion, or on MIPS I a __sync_* libcall (see the
+  // constructor). The rest (floating point, uinc_wrap, usub_sat, ...) become a
+  // loop around cmpxchg; without this they fail instruction selection.
+  switch (AI->getOperation()) {
+  case AtomicRMWInst::Xchg:
+  case AtomicRMWInst::Add:
+  case AtomicRMWInst::Sub:
+  case AtomicRMWInst::And:
+  case AtomicRMWInst::Or:
+  case AtomicRMWInst::Xor:
+  case AtomicRMWInst::Nand:
+  case AtomicRMWInst::Max:
+  case AtomicRMWInst::Min:
+  case AtomicRMWInst::UMax:
+  case AtomicRMWInst::UMin:
+    return AtomicExpansionKind::None;
+  default:
+    return AtomicExpansionKind::CmpXChg;
+  }
 }
 
 SDValue MipsTargetLowering::lowerShiftLeftParts(SDValue Op,
