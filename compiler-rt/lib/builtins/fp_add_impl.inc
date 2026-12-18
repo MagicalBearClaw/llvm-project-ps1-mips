@@ -23,12 +23,17 @@ static __inline fp_t __addXf3__(fp_t a, fp_t b) {
   // Detect if a or b is zero, infinity, or NaN.
   if (aAbs - REP_C(1) >= infRep - REP_C(1) ||
       bAbs - REP_C(1) >= infRep - REP_C(1)) {
+#if CRT_LEGACY_MIPS_NAN
+    if (aAbs > infRep || bAbs > infRep)
+      return fromRep(legacyNaNResult(toRep(a), toRep(b)));
+#else
     // NaN + anything = qNaN
     if (aAbs > infRep)
       return fromRep(toRep(a) | quietBit);
     // anything + NaN = qNaN
     if (bAbs > infRep)
       return fromRep(toRep(b) | quietBit);
+#endif
 
     if (aAbs == infRep) {
       // +/-infinity + -/+infinity = qNaN

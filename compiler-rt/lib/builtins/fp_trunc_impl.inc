@@ -108,8 +108,19 @@ static __inline dst_t __truncXfYf2__(src_t a) {
     // Conjure the result by beginning with infinity, setting the qNaN
     // bit and inserting the (truncated) trailing NaN field.
     dstExp = dstInfExp;
+#if CRT_LEGACY_MIPS_NAN
+    // Keep the leading payload bits, quiet the NaN by clearing the leading
+    // significand bit, and give the default NaN if nothing is left (see
+    // int_lib.h).
+    dstSigFrac = (srcSigFrac >> sigFracTailBits) & dstNaNCode;
+    if (!dstSigFrac) {
+      dstSign = 0;
+      dstSigFrac = dstNaNCode;
+    }
+#else
     dstSigFrac = dstQNaN;
     dstSigFrac |= ((srcSigFrac & srcNaNCode) >> sigFracTailBits) & dstNaNCode;
+#endif
   } else if ((int)srcExp >= overflowExponent) {
     dstExp = dstInfExp;
     dstSigFrac = 0;

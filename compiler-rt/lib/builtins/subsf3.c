@@ -15,6 +15,11 @@
 
 // Subtraction; flip the sign bit of b and add.
 COMPILER_RT_ABI fp_t __subsf3(fp_t a, fp_t b) {
+#if CRT_LEGACY_MIPS_NAN
+  // As libgcc: a NaN b keeps its sign.
+  if ((toRep(b) & absMask) > infRep)
+    return __addsf3(a, b);
+#endif
   return __addsf3(a, fromRep(toRep(b) ^ signBit));
 }
 

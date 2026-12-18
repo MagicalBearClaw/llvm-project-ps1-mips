@@ -70,6 +70,18 @@ static __inline dst_t __extendXfYf2__(src_t a) {
     // a is NaN or infinity.
     dstExp = dstInfExp;
     dstSigFrac = (dst_rep_t)srcSigFrac << (dstSigFracBits - srcSigFracBits);
+#if CRT_LEGACY_MIPS_NAN
+    // Quiet a NaN by clearing the leading significand bit; with nothing left,
+    // it is the default NaN (see int_lib.h).
+    if (srcSigFrac) {
+      const dst_rep_t dstQNaN = DST_REP_C(1) << (dstSigFracBits - 1);
+      dstSigFrac &= ~dstQNaN;
+      if (!dstSigFrac) {
+        dstSign = 0;
+        dstSigFrac = dstQNaN - 1;
+      }
+    }
+#endif
   }
 
   else if (srcSigFrac) {

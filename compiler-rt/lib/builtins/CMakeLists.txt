@@ -806,6 +806,11 @@ set(loongarch64_SOURCES
 
 set(mips_SOURCES ${GENERIC_SOURCES})
 set(mipsel_SOURCES ${mips_SOURCES})
+# The PlayStation has no LL/SC; the compiler calls these atomics instead, and
+# they mask interrupts.
+if(COMPILER_RT_DEFAULT_TARGET_TRIPLE MATCHES "-psx$")
+  list(APPEND mipsel_SOURCES mips/psx_atomic.c)
+endif()
 set(mips64_SOURCES ${GENERIC_TF_SOURCES}
                    ${mips_SOURCES})
 set(mips64el_SOURCES ${GENERIC_TF_SOURCES}

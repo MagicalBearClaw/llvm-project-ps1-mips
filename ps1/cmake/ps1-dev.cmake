@@ -29,3 +29,13 @@ set(LLVM_ENABLE_LIBXML2 OFF CACHE STRING "")
 set(LLVM_INCLUDE_BENCHMARKS OFF CACHE BOOL "")
 set(LLVM_INCLUDE_EXAMPLES OFF CACHE BOOL "")
 set(LLVM_INCLUDE_DOCS OFF CACHE BOOL "")
+
+# No host shared libraries (LTO.dll, LLVM-C.dll, Remarks.dll): nothing in the
+# PS1 toolchain uses them, and their imported SHARED targets in LLVMExports
+# stop compiler-rt's find_package(LLVM) on CMAKE_SYSTEM_NAME=Generic.
+set(LLVM_TOOL_LTO_BUILD OFF CACHE BOOL "")
+set(LLVM_TOOL_REMARKS_SHLIB_BUILD OFF CACHE BOOL "")
+set(LLVM_BUILD_LLVM_C_DYLIB OFF CACHE BOOL "")
+
+# compiler-rt builtins for the psx triple (`ninja builtins`).
+include(${CMAKE_CURRENT_LIST_DIR}/psx-builtins.cmake)

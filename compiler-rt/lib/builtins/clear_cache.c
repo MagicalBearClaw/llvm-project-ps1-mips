@@ -96,6 +96,28 @@ void __clear_cache(void *start, void *end) {
 #endif
 #elif defined(__linux__) && defined(__loongarch__)
   __asm__ volatile("ibar 0");
+#elif defined(__mips__) && defined(__psx__)
+  // The PlayStation (R3000A, MIPS I) has no rdhwr or synci. BIOS FlushCache,
+  // A(44h), invalidates the whole 4 KiB instruction cache; there is no data
+  // cache to write back. BIOS A-functions are called by jumping to 0xA0 with
+  // the function number in $t1, and clobber what a call may clobber. The
+  // compiler does not see the call, so the asm reserves the 16-byte argument
+  // area that o32 lets a callee spill its arguments into.
+  (void)start;
+  (void)end;
+  __asm__ volatile(".set push\n\t"
+                   ".set noreorder\n\t"
+                   "addiu $sp, $sp, -16\n\t"
+                   "li $t2, 0xa0\n\t"
+                   "jalr $t2\n\t"
+                   "li $t1, 0x44\n\t"
+                   "addiu $sp, $sp, 16\n\t"
+                   ".set pop"
+                   :
+                   :
+                   : "$1", "$2", "$3", "$4", "$5", "$6", "$7", "$8", "$9",
+                     "$10", "$11", "$12", "$13", "$14", "$15", "$24", "$25",
+                     "$31", "hi", "lo", "memory");
 #elif defined(__mips__)
   const uintptr_t start_int = (uintptr_t)start;
   const uintptr_t end_int = (uintptr_t)end;

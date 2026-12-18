@@ -45,6 +45,8 @@ python build\bin\llvm-lit.py -v llvm\test\CodeGen\Mips\ps1 llvm\test\MC\Mips\ps1
 `ps1\cmake\ps1-dev.cmake`:
 
 * Release with assertions, projects `clang;lld`, target `Mips` only.
+* compiler-rt builtins for `mipsel-sony-psx`: `build.ps1 builtins`
+  ([docs/ps1/compiler-rt.md](../docs/ps1/compiler-rt.md)).
 * `clang-cl` + `lld-link` (MSVC ABI), sccache as the compiler launcher.
 * `CMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded` (`/Z7`): sccache cannot cache
   `/Zi`, which writes a shared PDB.
