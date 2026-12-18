@@ -225,7 +225,24 @@ static __inline fp_t fromRep(rep_t x) {
 #define oneRep ((rep_t)exponentBias << significandBits)
 #define infRep exponentMask
 #define quietBit (implicitBit >> 1)
+#if CRT_LEGACY_MIPS_NAN
+#define qnanRep (exponentMask | (quietBit - 1U))
+#else
 #define qnanRep (exponentMask | quietBit)
+#endif
+
+#if CRT_LEGACY_MIPS_NAN
+// The result of an arithmetic operation with at least one NaN operand (see
+// int_lib.h for the rules).
+static __inline rep_t legacyNaNResult(rep_t aRep, rep_t bRep) {
+  const bool aIsNaN = (aRep & absMask) > infRep;
+  const bool bIsNaN = (bRep & absMask) > infRep;
+  if (aIsNaN && bIsNaN)
+    return ((aRep | bRep) & quietBit) ? qnanRep : aRep;
+  const rep_t quieted = (aIsNaN ? aRep : bRep) & ~quietBit;
+  return (quieted & significandMask) ? quieted : qnanRep;
+}
+#endif
 
 static __inline int normalize(rep_t *significand) {
   const int shift = rep_clz(*significand) - rep_clz(implicitBit);

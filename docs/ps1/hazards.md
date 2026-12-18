@@ -40,8 +40,8 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H13 | Divide overflow, add overflow | correct | n/a | none (opt-in MIC-61) |
 | H14 | MMIO store width | correct | n/a | MIC-24 (upper bits) |
 | H15 | DMA buffer ordering (plain stores before the MMIO start) | correct (with a barrier) | n/a | none (MIC-12 tests) |
-| H16 | Instruction cache after loading code | n/a (runtime) | n/a | MIC-30 (`__clear_cache`) |
-| H17 | Atomics without LL/SC; traps | correct (MIC-23) | n/a | MIC-30 (runtime `__sync_*`, `__atomic_*`) |
+| H16 | Instruction cache after loading code | correct (runtime, MIC-30) | n/a | none |
+| H17 | Atomics without LL/SC; traps | correct (MIC-23, runtime MIC-30) | n/a | none |
 
 ## H1. GPR load delay
 
@@ -432,12 +432,15 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   `FlushCache`, A(44h). Data accesses are uncached anyway, so uncached KSEG1
   addresses do not matter for data, only for running code without the cache.
 * **Compiler.** Nothing in codegen. `__builtin___clear_cache(begin, end)`
-  lowers to a call to `__clear_cache`, as with GCC.
-* **compiler-rt: wrong for the PS1.** The generic MIPS `__clear_cache` starts
+  lowers to a call to `__clear_cache`. GCC for MIPS calls `_flush_cache`
+  instead, which the program has to supply, and libgcc's `__clear_cache` for
+  this target is an empty function.
+* **compiler-rt: correct (MIC-30).** The generic MIPS `__clear_cache` starts
   with `rdhwr` (MIPS32r2), which raises a Reserved Instruction exception on the
-  R3000A. The psx builtins (MIC-30) need a `__clear_cache` that calls BIOS
-  `FlushCache`, and overlay loaders must call it after loading code.
-* Tests: none yet; MIC-30 adds one with its runtime tests.
+  R3000A. The psx version calls BIOS `FlushCache`. Overlay loaders must call it
+  after loading code. See [compiler-rt.md](compiler-rt.md).
+* Tests: `micro/clear-cache` in ps1-toolchain-bench. PCSX-Redux models the
+  cache: without the flush, the test runs stale code.
 
 ## H17. Atomics without LL/SC; traps
 
@@ -461,8 +464,8 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   `ll`/`sc`. 64-bit atomics are `__atomic_*_8`, and aligned loads and stores
   up to 32 bits stay inline, as with GCC. LLVM IR does not record whether the
   source used `__atomic` or `__sync`, so an `__atomic_fetch_add` that GCC calls
-  `__atomic_fetch_add_4` is `__sync_fetch_and_add_4` here. The runtime
-  (MIC-30) provides both sets. `llvm.trap` and `llvm.debugtrap` are `break`.
+  `__atomic_fetch_add_4` is `__sync_fetch_and_add_4` here. compiler-rt
+  provides both sets ([compiler-rt.md](compiler-rt.md)). `llvm.trap` and `llvm.debugtrap` are `break`.
 * Tests: [atomics-mips1.ll](../../llvm/test/CodeGen/Mips/ps1/atomics-mips1.ll),
   [notraps.ll](../../llvm/test/CodeGen/Mips/ps1/notraps.ll).
 

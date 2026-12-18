@@ -32,6 +32,23 @@
 
 #define AEABI_RTABI __attribute__((__pcs__("aapcs")))
 
+// The PlayStation (MIPS I) uses the legacy MIPS NaN encoding: a NaN is quiet
+// when the leading significand bit is clear and signaling when it is set, the
+// opposite of IEEE 754-2008. Its soft-float follows libgcc's rules for that
+// encoding (soft-fp with _FP_QNANNEGATEDP), so NaN results match GCC's bit
+// for bit:
+// * an invalid operation gives the default NaN, all significand bits but the
+//   leading one set, with a clear sign bit (0x7fbfffff for float);
+// * a NaN operand is quieted by clearing the leading bit, and becomes the
+//   default NaN if no significand bit is left;
+// * of two NaN operands the first is kept, unless either is signaling, which
+//   gives the default NaN.
+#if defined(__mips__) && defined(__psx__)
+#define CRT_LEGACY_MIPS_NAN 1
+#else
+#define CRT_LEGACY_MIPS_NAN 0
+#endif
+
 #if defined(_MSC_VER) && !defined(__clang__)
 #define ALWAYS_INLINE __forceinline
 #define NOINLINE __declspec(noinline)
