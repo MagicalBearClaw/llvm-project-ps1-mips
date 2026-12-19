@@ -12,6 +12,12 @@ file. A build directory configured before MIC-30 needs
 `ps1\scripts\configure.ps1 -Fresh` once: the host DLLs (LTO, LLVM-C, Remarks)
 must be off, because CMake rejects their imported targets in a bare-metal build.
 
+The library is recompiled whenever `clang.exe` is newer than its objects
+(`ps1/cmake/psx-builtins-depend-on-clang.cmake`). Stock LLVM does not do this:
+the archive would keep code from the old compiler, so a codegen fix would not
+reach it. A build directory configured before MIC-142 gets this after running
+`ps1\scripts\configure.ps1` once.
+
 ## What differs on psx
 
 Everything below is guarded by `__psx__`, or by the triple in CMake. Other MIPS

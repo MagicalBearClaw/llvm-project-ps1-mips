@@ -17,3 +17,6 @@ set(BUILTINS_mipsel-sony-psx_LLVM_ENABLE_PER_TARGET_RUNTIME_DIR ON CACHE BOOL ""
 set(BUILTINS_mipsel-sony-psx_CMAKE_MSVC_RUNTIME_LIBRARY "" CACHE STRING "")
 set(BUILTINS_mipsel-sony-psx_CMAKE_C_COMPILER_LAUNCHER "" CACHE STRING "")
 set(BUILTINS_mipsel-sony-psx_CMAKE_ASM_COMPILER_LAUNCHER "" CACHE STRING "")
+# Recompile them when clang changes.
+set(BUILTINS_mipsel-sony-psx_CMAKE_PROJECT_TOP_LEVEL_INCLUDES
+  ${CMAKE_CURRENT_LIST_DIR}/psx-builtins-depend-on-clang.cmake CACHE STRING "")
