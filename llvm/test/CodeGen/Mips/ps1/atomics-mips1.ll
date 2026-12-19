@@ -41,7 +41,7 @@ define void @store_i32(ptr %p, i32 %v) {
 
 define i8 @load_i8(ptr %p) {
 ; CHECK-LABEL: load_i8:
-; CHECK:       lb $2, 0($4)
+; CHECK:       lbu $2, 0($4)
 ; CHECK-NOT:   jal
 ; CHECK:       .end load_i8
   %v = load atomic i8, ptr %p acquire, align 1
