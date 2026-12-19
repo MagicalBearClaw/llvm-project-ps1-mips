@@ -2743,6 +2743,18 @@ SDValue MipsTargetLowering::lowerATOMIC_FENCE(SDValue Op,
   return Op;
 }
 
+ISD::NodeType MipsTargetLowering::getExtendForAtomicOps() const {
+  return Subtarget.hasMips2() ? ISD::SIGN_EXTEND : ISD::ZERO_EXTEND;
+}
+
+ISD::NodeType MipsTargetLowering::getExtendForAtomicCmpSwapArg() const {
+  return Subtarget.hasMips2() ? ISD::ANY_EXTEND : ISD::ZERO_EXTEND;
+}
+
+ISD::NodeType MipsTargetLowering::getExtendForAtomicRMWArg(unsigned Op) const {
+  return Subtarget.hasMips2() ? ISD::ANY_EXTEND : ISD::ZERO_EXTEND;
+}
+
 TargetLowering::AtomicExpansionKind
 MipsTargetLowering::shouldExpandAtomicRMWInIR(AtomicRMWInst *AI) const {
   // These have an LL/SC expansion, or on MIPS I a __sync_* libcall (see the

@@ -107,9 +107,12 @@ class TargetRegisterClass;
       return ABIAlign;
     }
 
-    ISD::NodeType getExtendForAtomicOps() const override {
-      return ISD::SIGN_EXTEND;
-    }
+    /// The LL/SC loops return sign-extended values. MIPS I calls __sync_*_N
+    /// instead, whose narrow arguments and results have unsigned types in C,
+    /// so o32 passes and returns them zero-extended.
+    ISD::NodeType getExtendForAtomicOps() const override;
+    ISD::NodeType getExtendForAtomicCmpSwapArg() const override;
+    ISD::NodeType getExtendForAtomicRMWArg(unsigned Op) const override;
 
     /// LowerOperation - Provide custom lowering hooks for some operations.
     SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
