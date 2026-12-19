@@ -51,6 +51,11 @@ public:
 
   StringRef getOSLibName() const override { return "baremetal"; }
 
+  const char *getDefaultLinker() const override {
+    // There is no platform linker for the PlayStation 1.
+    return getTriple().isOSPSX() ? "ld.lld" : Generic_ELF::getDefaultLinker();
+  }
+
   UnwindTableLevel
   getDefaultUnwindTableLevel(const llvm::opt::ArgList &Args) const override {
     return UnwindTableLevel::None;
