@@ -37,6 +37,24 @@
 // LINK-NOT: crtbegin
 // LINK-NOT: "-lc"
 
+// ld.lld is the default linker, found next to clang. -fuse-ld= still overrides
+// it.
+// RUN: rm -rf %t && mkdir -p %t/bin
+// RUN: touch %t/bin/ld.lld %t/bin/ld.bfd && chmod +x %t/bin/ld.lld %t/bin/ld.bfd
+// RUN: %clang -### --target=mipsel-sony-psx -B%t/bin %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=DEFAULT-LD
+// RUN: %clang -### --target=mipsel-unknown-psx -B%t/bin %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=DEFAULT-LD
+// DEFAULT-LD: "{{[^"]*}}ld.lld{{(.exe)?}}" "-Bstatic"
+// RUN: %clang -### --target=mipsel-sony-psx -B%t/bin -fuse-ld=bfd %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=BFD
+// BFD: "{{[^"]*}}ld.bfd" "-Bstatic"
+
+// Other bare-metal targets keep the platform default.
+// RUN: %clang -### --target=armv7m-none-eabi -fuse-ld=ld %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=ARM-LD
+// ARM-LD-NOT: ld.lld
+
 // The data layout is the o32 little-endian one, as in Rust's mipsel_sony_psx.
 // RUN: %clang --target=mipsel-sony-psx -S -emit-llvm -o - %s \
 // RUN:   | FileCheck %s --check-prefix=DL
