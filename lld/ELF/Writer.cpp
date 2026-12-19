@@ -175,6 +175,9 @@ void elf::addReservedSymbols(Ctx &ctx) {
     // to GOT. Default offset is 0x7ff0.
     // See "Global Data Symbols" in Chapter 6 in the following document:
     // ftp://www.linux-mips.org/pub/linux/mips/doc/ABI/mipsabi.pdf
+    // A definition in the linker script does not depend on the GOT.
+    Symbol *gp = ctx.symtab->find("_gp");
+    ctx.sym.mipsGpReferenced = gp && gp->isUndefined();
     ctx.sym.mipsGp = addAbsolute("_gp");
 
     // On MIPS O32 ABI, _gp_disp is a magic symbol designates offset between
@@ -1792,6 +1795,13 @@ static void removeUnusedSyntheticSections(Ctx &ctx) {
       });
   ctx.inputSections.erase(end, ctx.inputSections.end());
 
+  // A linker script may have placed the MIPS .got in an output section with
+  // other input, such as .data. Don't let an unused .got affect the alignment
+  // and flags of that section.
+  OutputSection *mipsGotParent = nullptr;
+  if (ctx.in.mipsGot && unused.contains(ctx.in.mipsGot.get()))
+    mipsGotParent = ctx.in.mipsGot->getParent();
+
   // Remove unused synthetic sections from the corresponding input section
   // description and orphanSections.
   for (auto *sec : unused)
@@ -1804,6 +1814,21 @@ static void removeUnusedSyntheticSections(Ctx &ctx) {
   llvm::erase_if(ctx.script->orphanSections, [&](const InputSectionBase *sec) {
     return unused.count(sec);
   });
+
+  if (mipsGotParent) {
+    SmallVector<InputSection *, 0> storage;
+    uint32_t addralign = 1;
+    uint64_t flags = 0;
+    for (InputSection *isec : getInputSections(*mipsGotParent, storage)) {
+      addralign = std::max(addralign, isec->addralign);
+      flags |= isec->flags;
+    }
+    mipsGotParent->addralign = addralign;
+    // If no input is left, adjustOutputSections() sets the flags.
+    if (flags)
+      mipsGotParent->flags =
+          mipsGotParent->nonAlloc ? flags & ~(uint64_t)SHF_ALLOC : flags;
+  }
 }
 
 // Create output section objects and add them to OutputSections.

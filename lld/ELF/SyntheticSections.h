@@ -228,6 +228,10 @@ public:
   // Return _gp value for primary GOT (nullptr) or particular input file.
   uint64_t getGp(const InputFile *f = nullptr) const;
 
+  // True if there is a gp-relative relocation. By default, the value of $gp is
+  // relative to this section.
+  bool hasGpRel = false;
+
 private:
   // MIPS GOT consists of three parts: local, global and tls. Each part
   // contains different types of entries. Here is a layout of GOT:

@@ -656,6 +656,8 @@ struct Ctx : CommonLinkerContext {
     Defined *mipsGp;
     Defined *mipsGpDisp;
     Defined *mipsLocalGp;
+    // True if an input or the linker script refers to the linker-defined _gp.
+    bool mipsGpReferenced;
 
     // __global_pointer$ for RISC-V.
     Defined *riscvGlobalPointer;
