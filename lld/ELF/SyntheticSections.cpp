@@ -1129,9 +1129,16 @@ void MipsGotSection::build() {
 }
 
 bool MipsGotSection::isNeeded() const {
+  if (ctx.arg.relocatable)
+    return false;
   // We add the .got section to the result for dynamic MIPS target because
   // its address and properties are mentioned in the .dynamic section.
-  return !ctx.arg.relocatable;
+  if (ctx.hasDynsym)
+    return true;
+  // In a static link, the header alone is of no use unless something refers to
+  // the section or to the _gp value derived from its address.
+  return !gots.empty() || hasGpRel || ctx.sym.globalOffsetTable ||
+         ctx.sym.mipsGpReferenced || ctx.sym.mipsGpDisp || ctx.sym.mipsLocalGp;
 }
 
 uint64_t MipsGotSection::getGp(const InputFile *f) const {

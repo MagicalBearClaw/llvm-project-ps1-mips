@@ -640,6 +640,9 @@ void MIPS<ELFT>::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels) {
         rs.maybeReportUndefined(cast<Undefined>(sym), offset))
       continue;
 
+    if (expr == RE_MIPS_GOTREL)
+      ctx.in.mipsGot->hasGpRel = true;
+
     auto addend = rs.getAddend<ELFT>(rel, type);
     if (expr == RE_MIPS_GOTREL && sym.isLocal()) {
       addend += sec.getFile<ELFT>()->mipsGp0;
