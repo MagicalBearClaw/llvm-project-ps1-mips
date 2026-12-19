@@ -4,7 +4,8 @@
 ; Reading HI/LO while mult/div is busy is interlocked (psx-spx "CPU
 ; Multiply/Divide Opcodes"). See docs/ps1/hazards.md, H4.
 ;
-; Status: correct in LLVM 22.1.8 (MipsBranchExpansion::handleMFLO).
+; Status: correct (MipsBranchExpansion::handleMFLO). LLVM 22.1.8 did not pad
+; before multu, mtlo and mthi; hilo-hazard-writers.mir checks each writer.
 ; RUN: llc < %s -mtriple=mipsel-unknown-none-elf -mcpu=mips1 -mattr=+soft-float \
 ; RUN:   -relocation-model=static -frame-pointer=none | FileCheck %s
 
@@ -21,6 +22,23 @@ define i32 @mul_then_div(i32 %a, i32 %b, i32 %c) {
   %m = mul i32 %a, %b
   %d = sdiv i32 %m, %c
   ret i32 %d
+}
+
+; A 32-bit multiply (mult) feeding a 64-bit one (multu).
+define i64 @mul_then_mulu64(i32 %a, i32 %b, i32 %c, i32 %d) {
+; CHECK-LABEL: mul_then_mulu64:
+; CHECK:       mult $4, $5
+; CHECK-NEXT:  mflo $[[M:[0-9]+]]
+; CHECK-NEXT:  nop
+; CHECK-NEXT:  nop
+; CHECK-NEXT:  multu $6, $7
+  %m = mul i32 %a, %b
+  %x = zext i32 %c to i64
+  %y = zext i32 %d to i64
+  %p = mul i64 %x, %y
+  %z = zext i32 %m to i64
+  %r = add i64 %p, %z
+  ret i64 %r
 }
 
 ; mflo then mfhi is fine back to back: neither writes HI/LO.
