@@ -832,7 +832,7 @@ bool MipsBranchExpansion::handleMFLO() {
   return handleMFLOSlot(
       [this](auto &I) -> bool { return TII->IsMfloOrMfhi(I); },
       [this](auto &IInSlot, auto &I) -> bool {
-        return TII->SafeAfterMflo(IInSlot);
+        return TII->SafeAfterMflo(IInSlot, I);
       });
 }
 

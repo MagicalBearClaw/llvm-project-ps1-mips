@@ -92,7 +92,7 @@ public:
   bool isBranchOffsetInRange(unsigned BranchOpc,
                              int64_t BrOffset) const override;
 
-  bool SafeAfterMflo(const MachineInstr &MI) const;
+  bool SafeAfterMflo(const MachineInstr &MI, const MachineInstr &MfloMI) const;
 
   /// Predicate to determine if an instruction can go in a forbidden slot.
   bool SafeInForbiddenSlot(const MachineInstr &MI) const;

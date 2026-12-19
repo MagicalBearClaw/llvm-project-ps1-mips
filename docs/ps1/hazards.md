@@ -28,7 +28,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H1 | GPR load delay (lb/lbu/lh/lhu/lw) | correct | correct (MIC-19) | none |
 | H2 | Load delay across branches, calls, returns | correct (MIC-17) | n/a | none |
 | H3 | lwl/lwr pair | suboptimal | correct (MIC-19) | MIC-55 |
-| H4 | HI/LO (mflo/mfhi then mult/div/mthi/mtlo) | correct | correct (MIC-20) | none |
+| H4 | HI/LO (mflo/mfhi then mult/div/mthi/mtlo) | correct (MIC-140) | correct (MIC-20) | none |
 | H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, missing opcodes | mfc2 delay correct (MIC-16); rest **wrong** | mfc2 delay and mtc2 write as gas (MIC-19, MIC-20); missing opcodes | MIC-42, MIC-44 |
 | H6 | COP0 read delay (mfc0) | correct (MIC-16) | correct (MIC-19) | MIC-18 |
 | H7 | COP0 write latency (SR, COP2 enable): pad 2 | n/a | pads 1, as gas (MIC-20) | MIC-18 |
@@ -159,8 +159,11 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   instructions before a mult/div. Upstream walked whole bundles and missed a
   mult/div in a branch delay slot; the #201133 backport puts `div` there, so
   MIC-11 made it look inside bundles (`mflo; nop; bnez; div`).
-  `SafeAfterMflo` only checks `IsDIVMULT`, so `mthi`/`mtlo` are not covered.
-  Codegen does not emit those today; MIC-20 covers it.
+  `SafeAfterMflo` asks whether an instruction writes the register that was
+  read, so it covers `mtlo`/`mthi` too, which accumulator copies and reloads
+  use. Upstream checks a list of opcodes without `multu`, `mtlo` and `mthi`;
+  that put `multu` right after `mflo` in `__muldf3` and `__divdf3` (MIC-140).
+  The harness's `bench hazards` looks for this in compiled code.
   Across blocks: the lookahead follows fall-through, so `mflo` ending a block
   gets two `nop`s before a `mult` at the next block. A taken branch needs
   none, because the branch and its delay slot are the two instructions and

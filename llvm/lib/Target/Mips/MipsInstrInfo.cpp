@@ -581,11 +581,19 @@ unsigned MipsInstrInfo::getEquivalentCompactForm(
   return 0;
 }
 
-bool MipsInstrInfo::SafeAfterMflo(const MachineInstr &MI) const {
-  if (IsDIVMULT(MI.getOpcode()))
-    return false;
+/// Whether MI may run within two instructions after MfloMI, an mflo or mfhi. It
+/// may not write the register MfloMI reads.
+bool MipsInstrInfo::SafeAfterMflo(const MachineInstr &MI,
+                                  const MachineInstr &MfloMI) const {
+  // A call and its delay slot already separate MfloMI from the callee, and the
+  // assembler pads for inline asm (docs/ps1/hazards.md, H9).
+  if (MI.isCall() || MI.isInlineAsm())
+    return true;
 
-  return true;
+  const unsigned Opc = MfloMI.getOpcode();
+  const bool ReadsHI = Opc == Mips::MFHI || Opc == Mips::MFHI64;
+  return !MI.modifiesRegister(ReadsHI ? Mips::HI0 : Mips::LO0,
+                              Subtarget.getRegisterInfo());
 }
 
 /// Predicate for distingushing between control transfer instructions and all

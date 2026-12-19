@@ -1,0 +1,200 @@
+# The two instructions after mflo must not write LO, and the two after mfhi must
+# not write HI (docs/ps1/hazards.md, H4). gas pads the same sequences. LLVM
+# 22.1.8 used a list of opcodes without multu, mtlo and mthi (MIC-140).
+#
+# RUN: llc %s -o - -mtriple=mipsel-sony-psx \
+# RUN:   -start-before=mips-branch-expansion | FileCheck %s
+---
+name: mflo_mult
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_mult:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  mult $4, $5
+    $v0 = MFLO implicit $ac0
+    $ac0 = PseudoMULT $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mflo_multu
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_multu:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  multu $4, $5
+    $v0 = MFLO implicit $ac0
+    $ac0 = PseudoMULTu $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mflo_div
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_div:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  div $zero, $4, $5
+    $v0 = MFLO implicit $ac0
+    $ac0 = PseudoSDIV $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mflo_divu
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_divu:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  divu $zero, $4, $5
+    $v0 = MFLO implicit $ac0
+    $ac0 = PseudoUDIV $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mflo_mtlo
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_mtlo:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  mtlo $4
+    $v0 = MFLO implicit $ac0
+    MTLO $a0, implicit-def $lo0
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mflo_mthi
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_mthi:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  mthi $4
+    $v0 = MFLO implicit $ac0
+    MTHI $a0, implicit-def $hi0
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_mult
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_mult:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  mult $4, $5
+    $v0 = MFHI implicit $ac0
+    $ac0 = PseudoMULT $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_multu
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_multu:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  multu $4, $5
+    $v0 = MFHI implicit $ac0
+    $ac0 = PseudoMULTu $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_div
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_div:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  div $zero, $4, $5
+    $v0 = MFHI implicit $ac0
+    $ac0 = PseudoSDIV $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_divu
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_divu:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  divu $zero, $4, $5
+    $v0 = MFHI implicit $ac0
+    $ac0 = PseudoUDIV $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_mtlo
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_mtlo:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  mtlo $4
+    $v0 = MFHI implicit $ac0
+    MTLO $a0, implicit-def $lo0
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_mthi
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_mthi:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  mthi $4
+    $v0 = MFHI implicit $ac0
+    MTHI $a0, implicit-def $hi0
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mflo_addu_multu
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mflo_addu_multu:
+    ; CHECK:       mflo $2
+    ; CHECK-NEXT:  addu $3, $5, $6
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  multu $4, $5
+    $v0 = MFLO implicit $ac0
+    $v1 = ADDu $a1, $a2
+    $ac0 = PseudoMULTu $a0, $a1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfhi_mtlo_mthi
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: mfhi_mtlo_mthi:
+    ; CHECK:       mfhi $2
+    ; CHECK-NEXT:  mtlo $4
+    ; CHECK-NEXT:  nop
+    ; CHECK-NEXT:  mthi $4
+    $v0 = MFHI implicit $ac0
+    MTLO $a0, implicit-def $lo0
+    MTHI $a0, implicit-def $hi0
+    PseudoReturn undef $ra, implicit $v0
+...
