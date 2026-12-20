@@ -6,9 +6,9 @@
 # * cfc2/ctc2 and `cop2 imm25` must assemble.
 # See docs/ps1/hazards.md, H5.
 #
-# Status: WRONG in LLVM 22.1.8: cfc2, ctc2 and `cop2 imm25` are rejected and no
-# hazard nops are inserted. MIC-42 adds the instructions; MIC-20 and MIC-44
-# add the hazard handling.
+# Status: the instructions assemble (MIC-42), and the integrated assembler pads
+# one nop after a write, as gas does (MIC-20, MIC-42). The second nop that
+# hardware needs is MIC-44.
 # XFAIL: *
 # RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=mips1 -filetype=obj \
 # RUN:   | llvm-objdump -d - | FileCheck %s

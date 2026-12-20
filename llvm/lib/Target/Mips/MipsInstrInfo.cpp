@@ -694,9 +694,10 @@ bool MipsInstrInfo::HasLoadDelaySlot(const MachineInstr &MI) const {
   case Mips::LWR:
   case Mips::LWL:
   // Coprocessor register reads have the same delay (psx-spx "CPU Coprocessor
-  // Opcodes"). CFC2 joins them once it exists (MIC-42).
+  // Opcodes").
   case Mips::MFC0:
   case Mips::MFC2:
+  case Mips::CFC2:
     return true;
   // Not inline asm: a hazard it leaves is on the asm's side, and the
   // assembler pads it, as gas does across #APP (docs/ps1/hazards.md, H9).

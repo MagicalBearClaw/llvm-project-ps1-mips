@@ -29,7 +29,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H2 | Load delay across branches, calls, returns | correct (MIC-17) | n/a | none |
 | H3 | lwl/lwr pair | suboptimal | correct (MIC-19) | MIC-55 |
 | H4 | HI/LO (mflo/mfhi then mult/div/mthi/mtlo) | correct (MIC-140) | correct (MIC-20) | none |
-| H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, missing opcodes | mfc2 delay correct (MIC-16); rest **wrong** | mfc2 delay and mtc2 write as gas (MIC-19, MIC-20); missing opcodes | MIC-42, MIC-44 |
+| H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, missing opcodes | read delays correct (MIC-16, MIC-42); write latency **wrong** | as gas (MIC-19, MIC-20, MIC-42) | MIC-44 |
 | H6 | COP0 read delay (mfc0) | correct (MIC-16) | correct (MIC-19) | MIC-18 |
 | H7 | COP0 write latency (SR, COP2 enable): pad 2 | n/a | pads 1, as gas (MIC-20) | MIC-18 |
 | H8 | `rfe` | n/a | **wrong** (missing) | MIC-18 |
@@ -206,29 +206,32 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   before a dependent COP2 instruction with one `nop`. It pads nothing after
   `lwc2`. Assembles `cfc2`, `ctc2` and `cop2 imm25` (shown as `c2`).
 * **ASPSX.** Treats `lwc2` as a load from its base register only.
-* **LLVM: wrong.**
-  * IAS rejects `cfc2`/`ctc2` on mips1 ("requires a CPU feature") and does not
-    know `cop2 imm25`.
-  * Codegen: the `mfc2` read delay is handled since MIC-16, including after
-    inline asm. `cfc2` joins it once MIC-42 adds the instruction.
-  * IAS: the `mfc2` read delay is handled since MIC-19, as gas. Like gas, a
-    read of a GTE register right after `lwc2` to it is not padded; MIC-44
-    checks that on hardware.
-  * IAS (MIC-20), as gas: after `mtc0`/`mtc2` (and `ctc2` once it exists),
-    one `nop` before the next COP0 or COP2 instruction (`mfc0 mtc0 mfc2 mtc2
-    swc2`), across coprocessors, but not before `lwc2`, `rfe` or a COP1
-    instruction. Two when the next instruction is unknown. This pads
+* **LLVM: write latency wrong.**
+  * IAS assembles and disassembles `cfc2`, `ctc2` and `cop2 imm25` (also as
+    `c2`) with gas's encodings, on every ISA but Octeon, as gas does (MIC-42).
+  * Codegen: the `mfc2` and `cfc2` read delays are handled (MIC-16, MIC-42),
+    including after inline asm.
+  * IAS: the `mfc2` and `cfc2` read delays are handled, as gas (MIC-19,
+    MIC-42). Like gas, a read of a GTE register right after `lwc2` to it is
+    not padded; MIC-44 checks that on hardware.
+  * IAS (MIC-20, MIC-42), as gas: after `mtc0`, `mtc2` or `ctc2`, one `nop`
+    before the next COP0 or COP2 instruction (`mfc0 mtc0 mfc2 mtc2 cfc2 cop2
+    swc2`), across coprocessors, but not before `ctc2`, `lwc2`, `rfe` or a
+    COP1 instruction. Two when the next instruction is unknown. This pads
     psyqo-style `mtc2; mtc2` with a `nop`, as GCC 16 with gas does;
     MIC-44 checks whether hardware needs it.
   * Codegen: no write-latency handling.
   * Hardware-faithful output pads two `nop`s after `mtc2`/`ctc2`/`lwc2` before
     a dependent GTE command, which is one more than gas.
-* Tests: [cop2-gte-hazards.s](../../llvm/test/MC/Mips/ps1/cop2-gte-hazards.s)
-  (XFAIL, MIC-42/MIC-20/MIC-44),
+* Tests: [cop2-gte.s](../../llvm/test/MC/Mips/ps1/cop2-gte.s),
+  [cop2-gas-parity.s](../../llvm/test/MC/Mips/ps1/cop2-gas-parity.s),
+  [gte-inline-asm.ll](../../llvm/test/CodeGen/Mips/ps1/gte-inline-asm.ll),
+  [cop2-gte-hazards.s](../../llvm/test/MC/Mips/ps1/cop2-gte-hazards.s)
+  (XFAIL until MIC-44),
   [cop-read-inline-asm.ll](../../llvm/test/CodeGen/Mips/ps1/cop-read-inline-asm.ll),
   [cop-read-delay.mir](../../llvm/test/CodeGen/Mips/ps1/cop-read-delay.mir).
-* Note: `cop2-gte-hazards.s` currently fails at assembly. After MIC-42 it will
-  still fail, on the missing `nop`s, until MIC-20/MIC-44 land.
+* Note: `cop2-gte-hazards.s` now assembles, and fails only on the second
+  `nop` after a write, until MIC-44.
 
 ## H6. COP0 read delay
 

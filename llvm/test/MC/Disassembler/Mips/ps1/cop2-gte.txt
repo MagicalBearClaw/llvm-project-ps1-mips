@@ -1,0 +1,10 @@
+# cfc2, ctc2 and `cop2 imm25` (MIC-42). Encodings from gas.
+# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -disassemble -mcpu=r3000a | FileCheck %s
+# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -disassemble -mcpu=mips1 | FileCheck %s
+0x00 0xf8 0x43 0x48 # CHECK: cfc2 $3, $31
+0x00 0xf0 0xc2 0x48 # CHECK: ctc2 $2, $30
+0x01 0x00 0x18 0x4a # CHECK: cop2 1572865
+0xff 0xff 0xff 0x4b # CHECK: cop2 33554431
+# mfc2 and mtc2 are unchanged.
+0x00 0x48 0x02 0x48 # CHECK: mfc2 $2, $9, 0
+0x00 0x48 0x82 0x48 # CHECK: mtc2 $2, $9, 0

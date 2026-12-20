@@ -52,6 +52,7 @@ static MipsELFStreamer::HazardSource getHazardSource(const MCInst &Inst) {
   case Mips::LWR:
   case Mips::MFC0:
   case Mips::MFC2:
+  case Mips::CFC2:
     return {Src::Load, Inst.getOperand(0).getReg()};
   // lwc2 loads a GTE register. Like gas, check no instruction against it.
   case Mips::LWC2:
@@ -62,6 +63,7 @@ static MipsELFStreamer::HazardSource getHazardSource(const MCInst &Inst) {
     return {Src::ReadHiLo, Mips::HI0};
   case Mips::MTC0:
   case Mips::MTC2:
+  case Mips::CTC2:
     return {Src::CopWrite, MCRegister()};
   default:
     return {};
@@ -85,13 +87,15 @@ static bool writesHiLo(const MCInst &Inst, MCRegister HiOrLo) {
 }
 
 // The coprocessor instructions gas holds back after a coprocessor write. Not
-// lwc2, and not COP1, which has rules of its own.
+// lwc2 or ctc2, and not COP1, which has rules of its own.
 static bool isCopInstruction(const MCInst &Inst) {
   switch (Inst.getOpcode()) {
   case Mips::MFC0:
   case Mips::MTC0:
   case Mips::MFC2:
   case Mips::MTC2:
+  case Mips::CFC2:
+  case Mips::COP2_CO:
   case Mips::SWC2:
     return true;
   default:

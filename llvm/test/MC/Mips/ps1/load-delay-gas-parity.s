@@ -8,8 +8,8 @@
 # instructions into branch delay slots, which the integrated assembler never
 # does either.
 #
-# Left out because other tickets cover them: mflo/mfhi then mult/div and
-# mtc2 then mfc2 (MIC-20, MIC-44), cfc2 (MIC-42).
+# Left out because other files cover them: mflo/mfhi then mult/div and
+# mtc2 then mfc2 (hilo-cop-gas-parity.s), cfc2 (cop2-gas-parity.s).
 #
 # RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=r3000a -filetype=obj \
 # RUN:   | llvm-objdump -d - | FileCheck %s

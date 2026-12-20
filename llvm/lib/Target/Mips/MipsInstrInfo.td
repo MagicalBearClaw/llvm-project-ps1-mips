@@ -679,8 +679,10 @@ def SImm32AsmOperandClass
     : SImmAsmOperandClass<32, [SImm32RelaxedAsmOperandClass]>;
 def ConstantUImm26AsmOperandClass
     : ConstantUImmAsmOperandClass<26, [SImm32AsmOperandClass]>;
+def ConstantUImm25AsmOperandClass
+    : ConstantUImmAsmOperandClass<25, [ConstantUImm26AsmOperandClass]>;
 def ConstantUImm20AsmOperandClass
-    : ConstantUImmAsmOperandClass<20, [ConstantUImm26AsmOperandClass]>;
+    : ConstantUImmAsmOperandClass<20, [ConstantUImm25AsmOperandClass]>;
 def ConstantSImm19Lsl2AsmOperandClass : AsmOperandClass {
   let Name = "SImm19Lsl2";
   let RenderMethod = "addImmOperands";
@@ -904,7 +906,7 @@ def uimm_range_2_64 : Operand<i32> {
 }
 
 // Unsigned Operands
-foreach I = {1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 26} in
+foreach I = {1, 2, 3, 4, 5, 6, 7, 8, 10, 20, 25, 26} in
   def uimm # I : Operand<i32> {
     let PrintMethod = "printUImm<" # I # ">";
     let ParserMatchClass =
@@ -2461,6 +2463,33 @@ let AdditionalPredicates = [NotInMicroMips] in {
   def MTC2 : MTC3OP<"mtc2", COP2Opnd, GPR32Opnd, II_MTC2>,
              MFC3OP_FM<0x12, 4, 0>, ISA_MIPS1;
 }
+
+/// COP2 control registers and coprocessor operations, as gas has them on every
+/// ISA but Octeon, whose COP2 is different. The PS1's GTE uses all three: its
+/// control registers, and `cop2 <imm25>` for its commands (MIC-42).
+let AdditionalPredicates = [NotInMicroMips] in {
+  let sel = 0 in {
+    def CFC2 : InstSE<(outs GPR32Opnd:$rt), (ins COP2Opnd:$rd), "cfc2\t$rt, $rd",
+                      [], II_CFC2, FrmFR, "cfc2">,
+               MFC3OP_FM<0x12, 2, 0>, ISA_MIPS1, NOT_ASE_CNMIPS;
+    def CTC2 : InstSE<(outs COP2Opnd:$rd), (ins GPR32Opnd:$rt), "ctc2\t$rt, $rd",
+                      [], II_CTC2, FrmFR, "ctc2">,
+               MFC3OP_FM<0x12, 6, 0>, ISA_MIPS1, NOT_ASE_CNMIPS;
+  }
+  // The operation is the coprocessor's business: it may read and write its
+  // registers and, on the GTE, take many cycles.
+  let hasSideEffects = 1 in
+  def COP2_CO : InstSE<(outs), (ins uimm25:$imm), "cop2\t$imm", [],
+                       NoItinerary, FrmOther, "cop2">,
+                ISA_MIPS1, NOT_ASE_CNMIPS {
+    bits<25> imm;
+    let Inst{31-26} = 0x12;
+    let Inst{25} = 1;
+    let Inst{24-0} = imm;
+  }
+}
+def : MipsInstAlias<"c2 $imm", (COP2_CO uimm25:$imm), 0>, ISA_MIPS1,
+      NOT_ASE_CNMIPS;
 
 class Barrier<string asmstr, InstrItinClass itin = NoItinerary> :
   InstSE<(outs), (ins), asmstr, [], itin, FrmOther, asmstr>;
