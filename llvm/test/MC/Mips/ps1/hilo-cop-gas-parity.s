@@ -6,8 +6,8 @@
 # (`mipsel-none-elf-as -march=r3000 -EL -O1`) and disassembled with
 # llvm-objdump -d -z. See load-delay-gas-parity.s for why -O1.
 #
-# Left out because other tickets cover them: cfc2, ctc2 and `cop2 imm25`
-# (MIC-42), rfe (MIC-18).
+# Left out: cfc2, ctc2 and `cop2 imm25`, which cop2-gas-parity.s covers, and
+# rfe (MIC-18).
 #
 # RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=r3000a -filetype=obj \
 # RUN:   | llvm-objdump -d -z - | FileCheck %s
