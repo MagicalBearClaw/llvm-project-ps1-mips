@@ -1,0 +1,38 @@
+# GTE instructions are never moved into a branch delay slot on r3000a:
+# "GTE instructions and functions should not be used in delay slots of jumps
+# and branches" (psx-spx, GTE Load Delay Slots; MIC-44). Other instructions
+# still are. Without the GTE (mips1), swc2 may go there, as upstream.
+#
+# RUN: llc %s -o - -mtriple=mipsel-unknown-none-elf -mcpu=r3000a -O2 \
+# RUN:   -run-pass=mips-delay-slot-filler | FileCheck %s --check-prefix=GTE
+# RUN: llc %s -o - -mtriple=mipsel-unknown-none-elf -mcpu=mips1 -O2 \
+# RUN:   -run-pass=mips-delay-slot-filler | FileCheck %s --check-prefix=MIPS1
+
+---
+name: swc2
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $ra, $cop29
+    ; GTE-LABEL: name: swc2
+    ; GTE:       SWC2 $cop29, $a0, 0
+    ; GTE-NEXT:  PseudoReturn undef $ra {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; MIPS1-LABEL: name: swc2
+    ; MIPS1:       PseudoReturn undef $ra {
+    ; MIPS1-NEXT:    SWC2 $cop29, $a0, 0
+    SWC2 $cop29, $a0, 0
+    PseudoReturn undef $ra
+...
+---
+name: addiu
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $ra
+    ; GTE-LABEL: name: addiu
+    ; GTE:       PseudoReturn undef $ra {
+    ; GTE-NEXT:    $v1 = ADDiu $a0, 1
+    $v1 = ADDiu $a0, 1
+    PseudoReturn undef $ra
+...

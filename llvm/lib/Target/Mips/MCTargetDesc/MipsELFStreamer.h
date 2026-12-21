@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_TARGET_MIPS_MCTARGETDESC_MIPSELFSTREAMER_H
 #define LLVM_LIB_TARGET_MIPS_MCTARGETDESC_MIPSELFSTREAMER_H
 
+#include "MipsGTEHazards.h"
 #include "MipsOptionRecord.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/MC/MCELFStreamer.h"
@@ -43,6 +44,8 @@ class MipsELFStreamer : public MCELFStreamer {
   //    register;
   //  * mflo/mfhi: the next two must not write LO/HI;
   //  * mtc0/mtc2: the next must not be a coprocessor instruction.
+  // On CPUs with the GTE it also keeps the GTE's own write latency, which is
+  // longer than gas allows for (MipsGTEHazards.h), so it keeps three.
   //
   // Code in `.set noreorder`, and all codegen output, is never changed: a
   // hazard between two noreorder instructions is the programmer's. A hazard
@@ -61,11 +64,13 @@ public:
 private:
   struct HistoryEntry {
     HazardSource Src;
+    // A GTE register write, on CPUs with the GTE.
+    MipsGTE::Access Gte;
     // Emitted by the assembler parser in reorder mode.
     bool Reorder = false;
   };
-  // The last two instructions emitted, most recent first.
-  std::array<HistoryEntry, 2> History;
+  // The last three instructions emitted, most recent first.
+  std::array<HistoryEntry, 3> History;
   // Set while the assembler parser emits instructions in reorder mode.
   bool RecordHazards = false;
   // Created on the first MIPS I instruction. The parser's own MCInstrInfo
@@ -88,7 +93,11 @@ private:
   /// history, or before anything that is not an instruction if \p Inst is
   /// null. Only entries with a reorder side count, unless \p Reorder.
   unsigned nopsBefore(const MCInst *Inst, bool Reorder, unsigned Age = 0) const;
-  unsigned requiredDistance(const HazardSource &Src, const MCInst *Inst) const;
+  unsigned requiredDistance(const HistoryEntry &Entry, const MCInst *Inst,
+                            const MCSubtargetInfo *STI) const;
+  /// What \p Inst does to the GTE, if \p STI has one.
+  MipsGTE::Access getGteAccess(const MCInst &Inst,
+                               const MCSubtargetInfo &STI) const;
   /// Whether a reorder hazard can still need nops \p Age instructions after
   /// the current history.
   bool reorderHazardPending(unsigned Age) const;

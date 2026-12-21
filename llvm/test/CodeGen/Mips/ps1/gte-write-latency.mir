@@ -1,0 +1,131 @@
+# Codegen keeps the GTE's register-write latency on r3000a (MIC-44): two
+# instructions between mtc2, ctc2 or lwc2 and a command or a read of the
+# register, three after IRGB (MCTargetDesc/MipsGTEHazards.h). The nops go
+# right after the write. Without the GTE (mips1) nothing is added.
+#
+# RUN: llc %s -o - -mtriple=mipsel-unknown-none-elf -mcpu=r3000a \
+# RUN:   -run-pass=mips-branch-expansion | FileCheck %s --check-prefix=GTE
+# RUN: llc %s -o - -mtriple=mipsel-unknown-none-elf -mcpu=mips1 \
+# RUN:   -run-pass=mips-branch-expansion | FileCheck %s --check-prefix=MIPS1
+
+---
+name: write_cmd
+body: |
+  bb.0:
+    ; GTE-LABEL: name: write_cmd
+    ; GTE:       $cop20 = MTC2 $a0, 0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  COP2_CO 1572865
+    ; MIPS1-LABEL: name: write_cmd
+    ; MIPS1:       $cop20 = MTC2 $a0, 0
+    ; MIPS1-NEXT:  COP2_CO 1572865
+    $cop20 = MTC2 $a0, 0
+    COP2_CO 1572865
+    PseudoReturn undef $ra
+...
+---
+# An independent instruction counts as one of the two.
+name: write_gap
+body: |
+  bb.0:
+    ; GTE-LABEL: name: write_gap
+    ; GTE:       $cop20 = MTC2 $a0, 0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  $v0 = ADDiu $a1, 1
+    ; GTE-NEXT:  COP2_CO 1572865
+    $cop20 = MTC2 $a0, 0
+    $v0 = ADDiu $a1, 1
+    COP2_CO 1572865
+    PseudoReturn undef $ra
+...
+---
+name: irgb_read
+body: |
+  bb.0:
+    ; GTE-LABEL: name: irgb_read
+    ; GTE:       $cop228 = MTC2 $a0, 0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  $v0 = MFC2 $cop29, 0
+    $cop228 = MTC2 $a0, 0
+    $v0 = MFC2 $cop29, 0
+    PseudoReturn undef $ra
+...
+---
+name: lwc2_read
+body: |
+  bb.0:
+    ; GTE-LABEL: name: lwc2_read
+    ; GTE:       $cop29 = LWC2 $a0, 0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  SWC2 $cop29, $a1, 0
+    $cop29 = LWC2 $a0, 0
+    SWC2 $cop29, $a1, 0
+    PseudoReturn undef $ra
+...
+---
+# A read of another register does not wait.
+name: other_read
+body: |
+  bb.0:
+    ; GTE-LABEL: name: other_read
+    ; GTE:       $cop29 = LWC2 $a0, 0
+    ; GTE-NEXT:  $v0 = MFC2 $cop210, 0
+    $cop29 = LWC2 $a0, 0
+    $v0 = MFC2 $cop210, 0
+    PseudoReturn undef $ra
+...
+---
+# ctc2 writes a control register: cfc2 of it waits, mfc2 of the data register
+# with the same number does not.
+name: control
+body: |
+  bb.0:
+    ; GTE-LABEL: name: control
+    ; GTE:       $cop231 = CTC2 $a0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  $v0 = CFC2 $cop231
+    ; GTE:       $cop230 = CTC2 $a0
+    ; GTE-NEXT:  $v1 = MFC2 $cop230, 0
+    $cop231 = CTC2 $a0
+    $v0 = CFC2 $cop231
+    $cop230 = CTC2 $a0
+    $v1 = MFC2 $cop230, 0
+    PseudoReturn undef $ra, implicit $v0, implicit $v1
+...
+---
+# Inline asm may use the GTE, so pad as for a command.
+name: write_asm
+body: |
+  bb.0:
+    ; GTE-LABEL: name: write_asm
+    ; GTE:       $cop20 = MTC2 $a0, 0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  INLINEASM
+    $cop20 = MTC2 $a0, 0
+    INLINEASM &"", 1
+    PseudoReturn undef $ra
+...
+---
+name: write_ret
+body: |
+  bb.0:
+    ; GTE-LABEL: name: write_ret
+    ; GTE:       $cop29 = CTC2 $a0 {
+    ; GTE-NEXT:    $zero = SLL $zero, 0
+    ; GTE-NEXT:  }
+    ; GTE-NEXT:  PseudoReturn
+    $cop29 = CTC2 $a0
+    PseudoReturn undef $ra
+...
