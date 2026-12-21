@@ -19,6 +19,7 @@
 
 #include "MCTargetDesc/MipsMCTargetDesc.h"
 #include "Mips.h"
+#include "MCTargetDesc/MipsGTEHazards.h"
 #include "MipsRegisterInfo.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -106,6 +107,9 @@ public:
                            const MachineInstr &LoadMI) const;
 
   bool IsMfloOrMfhi(const MachineInstr &MI) const;
+
+  /// What \p MI does to the PlayStation GTE (MCTargetDesc/MipsGTEHazards.h).
+  MipsGTE::Access getGteAccess(const MachineInstr &MI) const;
 
   /// Predicate to determine if an instruction has a forbidden slot.
   bool HasForbiddenSlot(const MachineInstr &MI) const;

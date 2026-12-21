@@ -1039,6 +1039,11 @@ bool MipsDelaySlotFiller::delayHasHazard(const MipsSubtarget &STI,
 
   bool HasHazard = Candidate.isImplicitDef();
 
+  // "GTE instructions and functions should not be used in delay slots of
+  // jumps and branches" (psx-spx, GTE Load Delay Slots).
+  if (STI.hasGTE() && MipsGTE::isCOP2(Candidate.getOpcode()))
+    return true;
+
   HasHazard |= IM.hasHazard(Candidate);
   HasHazard |= RegDU.update(Candidate, 0, Candidate.getNumOperands());
 

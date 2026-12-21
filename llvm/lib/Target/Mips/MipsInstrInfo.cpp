@@ -581,6 +581,13 @@ unsigned MipsInstrInfo::getEquivalentCompactForm(
   return 0;
 }
 
+MipsGTE::Access MipsInstrInfo::getGteAccess(const MachineInstr &MI) const {
+  int Op = MipsGTE::cop2OperandIndex(MI.getOpcode());
+  unsigned Reg =
+      Op < 0 ? 0 : getRegisterInfo().getEncodingValue(MI.getOperand(Op).getReg());
+  return MipsGTE::getAccess(MI.getOpcode(), Reg);
+}
+
 /// Whether MI may run within two instructions after MfloMI, an mflo or mfhi. It
 /// may not write the register MfloMI reads.
 bool MipsInstrInfo::SafeAfterMflo(const MachineInstr &MI,

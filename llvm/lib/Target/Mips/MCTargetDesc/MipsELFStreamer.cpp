@@ -120,30 +120,56 @@ static bool readsGPR(const MCInst &Inst, const MCInstrInfo &MII,
   return llvm::is_contained(Desc.implicit_uses(), Reg);
 }
 
-// How many instructions must separate \p Src from \p Inst, or from anything
-// that is not an instruction if \p Inst is null.
-unsigned MipsELFStreamer::requiredDistance(const HazardSource &Src,
-                                           const MCInst *Inst) const {
+MipsGTE::Access
+MipsELFStreamer::getGteAccess(const MCInst &Inst,
+                              const MCSubtargetInfo &STI) const {
+  if (!STI.hasFeature(Mips::FeatureGTE))
+    return {};
+  int Op = MipsGTE::cop2OperandIndex(Inst.getOpcode());
+  unsigned Reg = Op < 0 ? 0
+                        : getContext().getRegisterInfo()->getEncodingValue(
+                              Inst.getOperand(Op).getReg());
+  return MipsGTE::getAccess(Inst.getOpcode(), Reg);
+}
+
+// How many instructions must separate \p Entry from \p Inst, or from anything
+// that is not an instruction if \p Inst is null: what gas requires, or more
+// for a GTE write.
+unsigned MipsELFStreamer::requiredDistance(const HistoryEntry &Entry,
+                                           const MCInst *Inst,
+                                           const MCSubtargetInfo *STI) const {
+  unsigned Gte = 0;
+  if (Entry.Gte.Kind != MipsGTE::Access::None) {
+    MipsGTE::Access Next;
+    if (Inst && STI)
+      Next = getGteAccess(*Inst, *STI);
+    Gte = MipsGTE::requiredDistance(Entry.Gte, Inst ? &Next : nullptr);
+  }
+  const HazardSource &Src = Entry.Src;
+  unsigned Gas = 0;
   switch (Src.Kind) {
   case HazardSource::None:
-    return 0;
+    break;
   case HazardSource::Load:
     if (!Inst)
-      return 1;
-    return Src.Reg && Src.Reg != Mips::ZERO &&
-                   readsGPR(*Inst, *HazardMII, Src.Reg)
-               ? 1
-               : 0;
+      Gas = 1;
+    else if (Src.Reg && Src.Reg != Mips::ZERO &&
+             readsGPR(*Inst, *HazardMII, Src.Reg))
+      Gas = 1;
+    break;
   case HazardSource::ReadHiLo:
-    return !Inst || writesHiLo(*Inst, Src.Reg) ? 2 : 0;
+    Gas = !Inst || writesHiLo(*Inst, Src.Reg) ? 2 : 0;
+    break;
   case HazardSource::CopWrite:
     // gas needs one instruction before a known coprocessor instruction, and
     // assumes two when it cannot see the next instruction.
     if (!Inst)
-      return 2;
-    return isCopInstruction(*Inst) ? 1 : 0;
+      Gas = 2;
+    else
+      Gas = isCopInstruction(*Inst) ? 1 : 0;
+    break;
   }
-  llvm_unreachable("unknown hazard kind");
+  return std::max(Gas, Gte);
 }
 
 unsigned MipsELFStreamer::nopsBefore(const MCInst *Inst, bool Reorder,
@@ -154,7 +180,7 @@ unsigned MipsELFStreamer::nopsBefore(const MCInst *Inst, bool Reorder,
     // A hazard between two noreorder instructions is the programmer's.
     if (!Reorder && !Entry.Reorder)
       continue;
-    unsigned Distance = requiredDistance(Entry.Src, Inst);
+    unsigned Distance = requiredDistance(Entry, Inst, HistorySTI);
     unsigned Between = I + Age;
     if (Distance > Between)
       Nops = std::max(Nops, Distance - Between);
@@ -172,8 +198,11 @@ void MipsELFStreamer::emitAndRecord(const MCInst &Inst,
 
   if (HazardMII) {
     HistorySTI = &STI;
-    History[1] = History[0];
-    History[0] = {getHazardSource(Inst), Reorder};
+    std::move_backward(History.begin(), History.end() - 1, History.end());
+    MipsGTE::Access Gte = getGteAccess(Inst, STI);
+    if (Gte.Kind != MipsGTE::Access::Write)
+      Gte = {};
+    History[0] = {getHazardSource(Inst), Gte, Reorder};
   }
 
   MCContext &Context = getContext();

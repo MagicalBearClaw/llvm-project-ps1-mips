@@ -160,6 +160,7 @@ private:
   void expandToLongBranch(MBBInfo &Info);
   template <typename Pred, typename Safe>
   bool handleSlot(Pred Predicate, Safe SafeInSlot);
+  bool handleGTEWrite();
   bool handleForbiddenSlot();
   bool handleFPUDelaySlot();
   bool handleLoadDelaySlot();
@@ -823,6 +824,49 @@ bool MipsBranchExpansion::handleSlot(Pred Predicate, Safe SafeInSlot) {
   return Changed;
 }
 
+// The GTE does not interlock register writes: keep each write that far from
+// the commands and reads that need it (MCTargetDesc/MipsGTEHazards.h). The
+// nops go right after the write, so none lands in a delay slot.
+bool MipsBranchExpansion::handleGTEWrite() {
+  if (!STI->hasGTE())
+    return false;
+
+  bool Changed = false;
+  const unsigned Lookahead = 3;
+  for (MachineFunction::iterator FI = MFp->begin(); FI != MFp->end(); ++FI) {
+    for (Iter I = FI->begin(); I != FI->end(); ++I) {
+      MipsGTE::Access Write = TII->getGteAccess(*I);
+      if (Write.Kind != MipsGTE::Access::Write)
+        continue;
+
+      SmallVector<MachineInstr *, 2> Next =
+          getNextExecutedInstrs(I, &*FI, Lookahead);
+      unsigned Nops = 0;
+      for (unsigned K = 0; K < Lookahead; ++K) {
+        unsigned Distance;
+        if (K < Next.size() && !Next[K]->isInlineAsm()) {
+          MipsGTE::Access Access = TII->getGteAccess(*Next[K]);
+          Distance = MipsGTE::requiredDistance(Write, &Access);
+        } else {
+          // Inline asm, or the end of the function: anything may follow.
+          Distance = MipsGTE::requiredDistance(Write, nullptr);
+        }
+        if (Distance > K)
+          Nops = std::max(Nops, Distance - K);
+        if (K >= Next.size() || Next[K]->isInlineAsm())
+          break;
+      }
+
+      for (unsigned K = 0; K < Nops; ++K) {
+        TII->insertNop(*FI, std::next(I), I->getDebugLoc())->bundleWithPred();
+        ++NumInsertedNops;
+      }
+      Changed |= Nops != 0;
+    }
+  }
+  return Changed;
+}
+
 bool MipsBranchExpansion::handleMFLO() {
   // mips1-4 require a minimum of 2 instructions between a mflo/mfhi
   // and the next mul/div instruction.
@@ -945,9 +989,13 @@ bool MipsBranchExpansion::runOnMachineFunction(MachineFunction &MF) {
   bool fpuDelaySlotChanged = handleFPUDelaySlot();
   bool loadDelaySlotChanged = handleLoadDelaySlot();
   bool MfloChanged = handleMFLO();
+  // Last: its nops follow a write, so they do not move anything the others
+  // pad for, and a branch they push out of range only exists on R6.
+  bool GTEChanged = handleGTEWrite();
 
   bool Changed = longBranchChanged || forbiddenSlotChanged ||
-                 fpuDelaySlotChanged || loadDelaySlotChanged || MfloChanged;
+                 fpuDelaySlotChanged || loadDelaySlotChanged || MfloChanged ||
+                 GTEChanged;
 
   // Then run them alternatively while there are changes.
   while (forbiddenSlotChanged) {

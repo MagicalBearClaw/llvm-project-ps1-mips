@@ -29,7 +29,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H2 | Load delay across branches, calls, returns | correct (MIC-17) | n/a | none |
 | H3 | lwl/lwr pair | suboptimal | correct (MIC-19) | MIC-55 |
 | H4 | HI/LO (mflo/mfhi then mult/div/mthi/mtlo) | correct (MIC-140) | correct (MIC-20) | none |
-| H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, missing opcodes | read delays correct (MIC-16, MIC-42); write latency **wrong** | as gas (MIC-19, MIC-20, MIC-42) | MIC-44 |
+| H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, delay slots | correct on r3000a (MIC-16, MIC-42, MIC-44) | correct on r3000a (MIC-44); as gas on mips1 | MIC-40 (hardware) |
 | H6 | COP0 read delay (mfc0) | correct (MIC-16) | correct (MIC-19) | MIC-18 |
 | H7 | COP0 write latency (SR, COP2 enable): pad 2 | n/a | pads 1, as gas (MIC-20) | MIC-18 |
 | H8 | `rfe` | n/a | **wrong** (missing) | MIC-18 |
@@ -195,8 +195,14 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   * `mfc2`/`cfc2` have a one-instruction delay into the GPR, like a memory
     load. "Certain games are sensitive to this, with the notable example of
     Tekken 2."
-  * Writes to GTE registers (`mtc2`, `ctc2`, `lwc2`) take two cycles before a
-    GTE command or read sees them, and three for IRGB.
+  * "GTE (memory-?) load and store instructions have a delay of 2
+    instructions, for any GTE commands or operations accessing that
+    register." This holds for `mtc2` and `ctc2` too.
+  * "After writing to IRGB, the result can be read from IR3 after TWO nop's,
+    and from IR1,IR2 after THREE nop's" (cop2r28). ORGB mirrors IR1..IR3.
+  * LZCR follows LZCS, and IRGB/ORGB follow IR1..IR3, without an interlock:
+    "one must insert dummy opcodes between writing and reading the
+    registers" (Additional Functions).
   * GTE commands are `cop2 imm25`. A command that reads a register while the
     previous command is still running stalls (interlocked).
   * Do not put GTE instructions in branch delay slots.
@@ -206,32 +212,48 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   before a dependent COP2 instruction with one `nop`. It pads nothing after
   `lwc2`. Assembles `cfc2`, `ctc2` and `cop2 imm25` (shown as `c2`).
 * **ASPSX.** Treats `lwc2` as a load from its base register only.
-* **LLVM: write latency wrong.**
+* **LLVM: correct on r3000a (MIC-44).**
   * IAS assembles and disassembles `cfc2`, `ctc2` and `cop2 imm25` (also as
     `c2`) with gas's encodings, on every ISA but Octeon, as gas does (MIC-42).
   * Codegen: the `mfc2` and `cfc2` read delays are handled (MIC-16, MIC-42),
     including after inline asm.
   * IAS: the `mfc2` and `cfc2` read delays are handled, as gas (MIC-19,
-    MIC-42). Like gas, a read of a GTE register right after `lwc2` to it is
-    not padded; MIC-44 checks that on hardware.
+    MIC-42). gas does not pad a read of a GTE register right after `lwc2` to
+    it; on r3000a the write-latency rule below pads it.
   * IAS (MIC-20, MIC-42), as gas: after `mtc0`, `mtc2` or `ctc2`, one `nop`
     before the next COP0 or COP2 instruction (`mfc0 mtc0 mfc2 mtc2 cfc2 cop2
     swc2`), across coprocessors, but not before `ctc2`, `lwc2`, `rfe` or a
     COP1 instruction. Two when the next instruction is unknown. This pads
     psyqo-style `mtc2; mtc2` with a `nop`, as GCC 16 with gas does;
     MIC-44 checks whether hardware needs it.
-  * Codegen: no write-latency handling.
-  * Hardware-faithful output pads two `nop`s after `mtc2`/`ctc2`/`lwc2` before
-    a dependent GTE command, which is one more than gas.
+  * GTE write latency, with the `gte` feature (r3000a, the psx default), in
+    codegen and in the IAS under `.set reorder`
+    ([MipsGTEHazards.h](../../llvm/lib/Target/Mips/MCTargetDesc/MipsGTEHazards.h)):
+    after `mtc2`, `ctc2` or `lwc2`, two instructions before a command or an
+    access to the register written, three after IRGB except before IR3. IR1..IR3
+    count as written for ORGB and IRGB, LZCS for LZCR; `ctc2` writes the
+    control register, not the data register with the same number. Reads after
+    a command, and reads of other registers, get nothing: the GTE interlocks
+    those. Inline asm and the end of a function count as a command. This is
+    more than gas pads, so on r3000a the IAS no longer matches gas byte for
+    byte around GTE writes; on mips1 it still does. gas's own one-`nop` rule
+    stays, so nothing gets fewer `nop`s than with gas.
+  * psyqo: `Unsafe` writes now get the `nop`s that `Safe` writes by hand.
+    `Safe` adds `nop; nop` after every write, even before another write, so
+    it can be one instruction longer.
+  * Delay slots: codegen never moves a COP2 instruction into one on r3000a
+    (`swc2` could go there before). The IAS fills no delay slots.
+  * Still to check on hardware (MIC-40): whether `mtc2` before another `mtc2`
+    needs gas's `nop`, and the exact LZCS and IR-to-ORGB counts, which
+    psx-spx does not give; two is assumed.
 * Tests: [cop2-gte.s](../../llvm/test/MC/Mips/ps1/cop2-gte.s),
   [cop2-gas-parity.s](../../llvm/test/MC/Mips/ps1/cop2-gas-parity.s),
+  [gte-write-latency.s](../../llvm/test/MC/Mips/ps1/gte-write-latency.s),
+  [gte-write-latency.mir](../../llvm/test/CodeGen/Mips/ps1/gte-write-latency.mir),
+  [gte-delay-slot.mir](../../llvm/test/CodeGen/Mips/ps1/gte-delay-slot.mir),
   [gte-inline-asm.ll](../../llvm/test/CodeGen/Mips/ps1/gte-inline-asm.ll),
-  [cop2-gte-hazards.s](../../llvm/test/MC/Mips/ps1/cop2-gte-hazards.s)
-  (XFAIL until MIC-44),
   [cop-read-inline-asm.ll](../../llvm/test/CodeGen/Mips/ps1/cop-read-inline-asm.ll),
   [cop-read-delay.mir](../../llvm/test/CodeGen/Mips/ps1/cop-read-delay.mir).
-* Note: `cop2-gte-hazards.s` now assembles, and fails only on the second
-  `nop` after a write, until MIC-44.
 
 ## H6. COP0 read delay
 

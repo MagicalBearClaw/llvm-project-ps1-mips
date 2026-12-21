@@ -9,7 +9,10 @@
 # (`mipsel-none-elf-as -march=r3000 -EL -O1`) and disassembled with
 # llvm-objdump -d -z. See load-delay-gas-parity.s for why -O1.
 #
-# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=r3000a -filetype=obj \
+# Only mips1: r3000a also keeps the GTE's write latency, which needs more nops
+# than gas gives after mtc2, ctc2 and lwc2 (gte-write-latency.s, MIC-44).
+#
+# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=mips1 -filetype=obj \
 # RUN:   | llvm-objdump -d -z - | FileCheck %s
 
 	.set reorder
