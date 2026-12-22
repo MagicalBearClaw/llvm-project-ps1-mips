@@ -47,6 +47,10 @@ MipsELFMCAsmInfo::MipsELFMCAsmInfo(const Triple &TheTriple,
   SupportsDebugInformation = true;
   ExceptionsType = ExceptionHandling::DwarfCFI;
   DwarfRegNumForCFI = true;
+
+  // PS1 sources are written for gas: PSn00bSDK calls its GTE macros as
+  // `nMVMVA(1, 0, 3, 3, 0)`, which only gas's argument splitting accepts.
+  GasMacroArgParens = TheTriple.isOSPSX();
 }
 
 void MipsCOFFMCAsmInfo::anchor() {}

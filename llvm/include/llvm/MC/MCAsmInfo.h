@@ -126,6 +126,12 @@ protected:
   /// the current PC.  Defaults to false.
   bool DollarIsPC = false;
 
+  /// Split macro arguments at every comma, as gas does. Parentheses then only
+  /// stop a space from ending an argument (gas drops spaces inside them), and
+  /// need not balance within one argument. Otherwise a comma inside
+  /// parentheses stays in the argument. Defaults to false.
+  bool GasMacroArgParens = false;
+
   /// This string, if specified, is used to separate instructions from each
   /// other when on the same line.  Defaults to ';'
   const char *SeparatorString;
@@ -559,6 +565,7 @@ public:
   const char *getInlineAsmEnd() const { return InlineAsmEnd; }
   unsigned getAssemblerDialect() const { return AssemblerDialect; }
   bool doesAllowAtInName() const { return AllowAtInName; }
+  bool hasGasMacroArgParens() const { return GasMacroArgParens; }
   void setAllowAtInName(bool V) { AllowAtInName = V; }
   bool doesAllowQuestionAtStartOfIdentifier() const {
     return AllowQuestionAtStartOfIdentifier;
