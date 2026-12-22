@@ -1,0 +1,136 @@
+# A load in a branch delay slot is judged by the first instruction at the
+# branch target. If the filler later moves that instruction into the target
+# block's own delay slot, the next one becomes the first, and the load must
+# have been judged against it too (MIC-148).
+#
+# nugget's MOD player, MOD_Poll at -Os: bb.0's slot took `lbu $s0` because
+# bb.2 started with an unrelated store; then bb.2's slot took the store, and
+# `andi $at, $s0, 255` read the stale $s0 whenever the branch was taken.
+#
+# RUN: llc %s -o - -mtriple=mipsel-sony-psx -run-pass=mips-delay-slot-filler \
+# RUN:   | FileCheck %s
+
+--- |
+  @g = global i32 0
+  @h = global i32 0
+
+  define void @moved_first_reads_load() { ret void }
+  define void @moved_first_unrelated() { ret void }
+  define void @moved_first_into_call_slot() { ret void }
+  declare void @f()
+...
+
+# Moving the store would put the read of $s0 first at bb.2: the store stays,
+# and bb.2's slot gets a nop.
+---
+name: moved_first_reads_load
+tracksRegLiveness: false
+body: |
+  ; CHECK-LABEL: name: moved_first_reads_load
+  ; CHECK:       BEQ $a0, $zero, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $s0 = LBu $at, target-flags(mips-abs-lo) @g
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.2:
+  ; CHECK:         SW $zero, $v0, target-flags(mips-abs-lo) @h
+  ; CHECK-NEXT:    $at = ANDi $s0, 255
+  ; CHECK-NEXT:    BEQ $at, $zero, %bb.{{[0-9]+}}, implicit-def $at {
+  ; CHECK-NEXT:      $zero = SLL $zero, 0
+  ; CHECK-NEXT:    }
+  bb.0:
+    successors: %bb.1, %bb.2
+    $at = LUi target-flags(mips-abs-hi) @g
+    $s0 = LBu $at, target-flags(mips-abs-lo) @g :: (load (s8) from @g)
+    BEQ $a0, $zero, %bb.2, implicit-def $at
+
+  bb.1:
+    $t0 = ADDiu $zero, 1
+    PseudoReturn $ra
+
+  bb.2:
+    successors: %bb.3, %bb.4
+    SW $zero, $v0, target-flags(mips-abs-lo) @h :: (store (s32) into @h)
+    $at = ANDi $s0, 255
+    BEQ $at, $zero, %bb.3, implicit-def $at
+
+  bb.4:
+    $v0 = ADDiu $zero, 2
+    PseudoReturn $ra, implicit $v0
+
+  bb.3:
+    $v0 = ADDiu $s0, 1
+    PseudoReturn $ra, implicit $v0
+...
+
+# The instruction after the store does not read $s0: the store may still move.
+---
+name: moved_first_unrelated
+tracksRegLiveness: false
+body: |
+  ; CHECK-LABEL: name: moved_first_unrelated
+  ; CHECK:       BEQ $a0, $zero, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $s0 = LBu $at, target-flags(mips-abs-lo) @g
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.2:
+  ; CHECK:         $at = ANDi $a1, 255
+  ; CHECK-NEXT:    BEQ $at, $zero, %bb.{{[0-9]+}}, implicit-def $at {
+  ; CHECK-NEXT:      SW $zero, $v0, target-flags(mips-abs-lo) @h
+  ; CHECK-NEXT:    }
+  bb.0:
+    successors: %bb.1, %bb.2
+    $at = LUi target-flags(mips-abs-hi) @g
+    $s0 = LBu $at, target-flags(mips-abs-lo) @g :: (load (s8) from @g)
+    BEQ $a0, $zero, %bb.2, implicit-def $at
+
+  bb.1:
+    $t0 = ADDiu $zero, 1
+    PseudoReturn $ra
+
+  bb.2:
+    successors: %bb.3, %bb.4
+    SW $zero, $v0, target-flags(mips-abs-lo) @h :: (store (s32) into @h)
+    $at = ANDi $a1, 255
+    BEQ $at, $zero, %bb.3, implicit-def $at
+
+  bb.4:
+    $v0 = ADDiu $zero, 2
+    PseudoReturn $ra, implicit $v0
+
+  bb.3:
+    $v0 = ADDiu $s0, 1
+    PseudoReturn $ra, implicit $v0
+...
+
+# The same through a call's delay slot: moving bb.2's first instruction into
+# the jal slot would make `addu $t2, $a0, $ra` first (it reads $ra, which the jal
+# writes, so it cannot move into the slot itself). The jal would be
+# safe: it only reads $a0 implicitly, for the callee.
+---
+name: moved_first_into_call_slot
+tracksRegLiveness: false
+body: |
+  ; CHECK-LABEL: name: moved_first_into_call_slot
+  ; CHECK:       BEQ $a1, $zero, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $a0 = LW $at, target-flags(mips-abs-lo) @g
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.2:
+  ; CHECK:         $t1 = ADDiu $zero, 5
+  ; CHECK-NEXT:    $t2 = ADDu $a0, $ra
+  ; CHECK-NEXT:    JAL @f, csr_o32, implicit-def $ra, implicit $t2 {
+  ; CHECK-NEXT:      $zero = SLL $zero, 0
+  ; CHECK-NEXT:    }
+  bb.0:
+    successors: %bb.1, %bb.2
+    $at = LUi target-flags(mips-abs-hi) @g
+    $a0 = LW $at, target-flags(mips-abs-lo) @g :: (load (s32) from @g)
+    BEQ $a1, $zero, %bb.2, implicit-def $at
+
+  bb.1:
+    $t0 = ADDiu $zero, 1
+    PseudoReturn $ra
+
+  bb.2:
+    $t1 = ADDiu $zero, 5
+    $t2 = ADDu $a0, $ra
+    JAL @f, csr_o32, implicit-def $ra, implicit $t2
+    PseudoReturn $ra
+...

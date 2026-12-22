@@ -26,7 +26,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | # | Hazard | LLVM codegen | LLVM IAS | Fix |
 |---|---|---|---|---|
 | H1 | GPR load delay (lb/lbu/lh/lhu/lw) | correct | correct (MIC-19) | none |
-| H2 | Load delay across branches, calls, returns | correct (MIC-17) | n/a | none |
+| H2 | Load delay across branches, calls, returns | correct (MIC-17, MIC-148) | n/a | none |
 | H3 | lwl/lwr pair | suboptimal | correct (MIC-19) | MIC-55 |
 | H4 | HI/LO (mflo/mfhi then mult/div/mthi/mtlo) | correct (MIC-140) | correct (MIC-20) | none |
 | H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, delay slots | correct on r3000a (MIC-16, MIC-42, MIC-44) | correct on r3000a (MIC-44); as gas on mips1 | MIC-40 (hardware) |
@@ -103,7 +103,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   slot of a call, a return or an indirect branch, or the end of the
   function), the register is assumed to be read. GCC 16 with gas applies the
   same rule: `lw $2; $L7: addiu $5,$5,-1` gets no nop.
-* **LLVM codegen: correct (MIC-17).**
+* **LLVM codegen: correct (MIC-17, MIC-148).**
   `MipsDelaySlotFiller::delayHasHazard` refuses loads in the slot of calls,
   returns and indirect branches, and checks the first instruction of both
   successors of a conditional branch. `getNextMachineInstr` in
@@ -113,12 +113,19 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   could sit in a `j` slot right before an instruction reading it. It also
   cost a nop when the `DBG_VALUE` was at the fall-through block. The filler
   now looks past instructions that emit no code and follows empty blocks.
+  MIC-148 fixed a block's first instruction being moved into a later delay
+  slot after a predecessor's slot load had been checked against it: the next
+  instruction became the first one at the target and could read the stale
+  register (nugget's MOD player, `MOD_Poll` at `-Os`). Before moving a block's
+  first instruction, the filler now checks the instruction that will take its
+  place against every predecessor's slot load.
 * **Remaining differences from GCC.** Inline asm at the start of the next
   block gets a nop (H5); gas reads the asm text and may not. The hazard pass
   in `MipsBranchExpansion` does not re-check a load already in a delay slot,
   so the filler is the only guard there.
 * Tests: [hazards-across-blocks.ll](../../llvm/test/CodeGen/Mips/ps1/hazards-across-blocks.ll),
   [load-delay-slot-debug.mir](../../llvm/test/CodeGen/Mips/ps1/load-delay-slot-debug.mir),
+  [load-delay-slot-moved-first.mir](../../llvm/test/CodeGen/Mips/ps1/load-delay-slot-moved-first.mir),
   [load-delay-control-flow.ll](../../llvm/test/CodeGen/Mips/ps1/load-delay-control-flow.ll).
 
 ## H3. lwl/lwr pair
