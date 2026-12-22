@@ -95,6 +95,65 @@ static const MachineInstr *getFirstExecutedInstr(const MachineBasicBlock *MBB) {
   return nullptr;
 }
 
+/// Return true if moving \p Candidate out of its block could expose a load in
+/// a predecessor's delay slot (MIPS I). If Candidate is the first instruction
+/// that executes in its block, the one after it becomes the first, and a load
+/// already put in the slot of a branch into the block was only checked
+/// against Candidate. Blocks that emit no code are looked through; a chain
+/// longer than a few blocks is assumed to hide a hazard.
+static bool exposesPredDelaySlotLoad(const MachineInstr &Candidate,
+                                     const MipsInstrInfo &TII) {
+  const MachineBasicBlock *MBB = Candidate.getParent();
+  if (getFirstExecutedInstr(MBB) != &Candidate)
+    return false;
+
+  const MachineInstr *NewFirst = nullptr;
+  for (auto I = std::next(Candidate.getIterator()), E = MBB->instr_end();
+       I != E && !NewFirst; ++I)
+    if (!I->isMetaInstruction())
+      NewFirst = &*I;
+  if (!NewFirst) {
+    const MachineBasicBlock *Next = MBB->getNextNode();
+    NewFirst =
+        Next && MBB->isSuccessor(Next) ? getFirstExecutedInstr(Next) : nullptr;
+  }
+  if (!NewFirst)
+    return true;
+
+  SmallVector<std::pair<const MachineBasicBlock *, unsigned>, 4> Work;
+  Work.push_back({MBB, 0});
+  while (!Work.empty()) {
+    auto [B, Depth] = Work.pop_back_val();
+    for (const MachineBasicBlock *Pred : B->predecessors()) {
+      if (!getFirstExecutedInstr(Pred) ||
+          getFirstExecutedInstr(Pred)->getParent() != Pred) {
+        // Pred emits nothing: what enters it enters B.
+        if (Depth >= 4)
+          return true;
+        Work.push_back({Pred, Depth + 1});
+        continue;
+      }
+      // Every branch with a filled slot, and a call at the end that falls
+      // through into B. Checking one that does not lead to B only costs a
+      // filled slot.
+      auto Check = [&](MachineBasicBlock::const_iterator T) {
+        if (!T->isBundledWithSucc())
+          return false;
+        const MachineInstr &InSlot = *std::next(T.getInstrIterator());
+        return TII.HasLoadDelaySlot(InSlot) &&
+               !TII.SafeInLoadDelaySlot(*NewFirst, InSlot);
+      };
+      for (auto T = Pred->getFirstTerminator(), E = Pred->end(); T != E; ++T)
+        if (Check(T))
+          return true;
+      auto Last = Pred->getLastNonDebugInstr();
+      if (Last != Pred->end() && !Last->isTerminator() && Check(Last))
+        return true;
+    }
+  }
+  return false;
+}
+
 namespace {
 
   using Iter = MachineBasicBlock::iterator;
@@ -1050,6 +1109,9 @@ bool MipsDelaySlotFiller::delayHasHazard(const MipsSubtarget &STI,
   // This only matters for MIPS1 and only if we do not have a hazard already
   if (STI.hasLoadDelaySlots() && !HasHazard) {
     const MipsInstrInfo *TII = STI.getInstrInfo();
+
+    if (exposesPredDelaySlotLoad(Candidate, *TII))
+      return true;
     const bool HasLoadDelaySlot = TII->HasLoadDelaySlot(Candidate);
 
     // We only need to act if the candidate is having a load delay slot
