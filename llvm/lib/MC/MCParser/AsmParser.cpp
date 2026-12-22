@@ -2613,6 +2613,9 @@ bool AsmParser::parseMacroArgument(MCAsmMacroArgument &MA, bool Vararg) {
   }
 
   unsigned ParenLevel = 0;
+  // gas: a comma always ends the argument, and parentheses only matter to
+  // spaces, which they keep out of the argument instead of ending it.
+  const bool GasParens = MAI.hasGasMacroArgParens();
 
   // Darwin doesn't use spaces to delmit arguments.
   AsmLexerSkipSpaceRAII ScopedSkipSpace(Lexer, IsDarwin);
@@ -2623,6 +2626,13 @@ bool AsmParser::parseMacroArgument(MCAsmMacroArgument &MA, bool Vararg) {
     SpaceEaten = false;
     if (Lexer.is(AsmToken::Eof) || Lexer.is(AsmToken::Equal))
       return TokError("unexpected token in macro instantiation");
+
+    if (GasParens && Lexer.is(AsmToken::Comma))
+      break;
+    if (GasParens && ParenLevel != 0 && Lexer.is(AsmToken::Space)) {
+      Lexer.Lex();
+      continue;
+    }
 
     if (ParenLevel == 0) {
 
@@ -2665,7 +2675,7 @@ bool AsmParser::parseMacroArgument(MCAsmMacroArgument &MA, bool Vararg) {
     Lexer.Lex();
   }
 
-  if (ParenLevel != 0)
+  if (ParenLevel != 0 && !GasParens)
     return TokError("unbalanced parentheses in macro argument");
   return false;
 }
