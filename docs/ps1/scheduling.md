@@ -53,7 +53,8 @@ I-cache misses.
 * **llvm-mca**: `llvm-mca -mtriple=mipsel-sony-psx -mcpu=r3000a`. Pass
   `-call-latency=1` for a trace that includes the called code. Otherwise
   llvm-mca charges every `jal` 100 cycles.
-* **Post-RA scheduler** at `-O3`. At `-O2` and `-Os`, Mips runs neither the
+* **Post-RA scheduler** at `-O3`, which includes the compiler-rt builtins
+  (built at `-O3`). At `-O2` and `-Os`, Mips runs neither the
   MachineScheduler nor the post-RA scheduler, so the model changes no code
   there. Scheduling around mult/div and filling load delay slots come next:
   MIC-50 and MIC-48.
