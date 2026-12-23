@@ -14,6 +14,7 @@
 #include "MipsAsmBackend.h"
 #include "MipsBaseInfo.h"
 #include "MipsELFStreamer.h"
+#include "MipsGTEHazards.h"
 #include "MipsInstPrinter.h"
 #include "MipsMCAsmInfo.h"
 #include "MipsTargetStreamer.h"

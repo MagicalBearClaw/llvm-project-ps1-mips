@@ -263,6 +263,7 @@ include "MipsCombine.td"
 include "MipsScheduleI6400.td"
 include "MipsScheduleP5600.td"
 include "MipsScheduleGeneric.td"
+include "MipsScheduleR3000A.td"
 
 defm : RemapAllTargetPseudoPointerOperands<mips_ptr_rc>;
 
@@ -310,7 +311,7 @@ def : Proc<"mips64r6", [FeatureMips64r6]>;
 def : Proc<"octeon", [FeatureMips64r2, FeatureCnMips]>;
 def : Proc<"octeon+", [FeatureMips64r2, FeatureCnMips, FeatureCnMipsP]>;
 def : ProcessorModel<"p5600", MipsP5600Model, [ImplP5600]>;
-def : Proc<"r3000a", [FeatureR3000A]>;
+def : ProcessorModel<"r3000a", MipsR3000AModel, [FeatureR3000A]>;
 def : ProcessorModel<"i6400", MipsI6400Model, [ImplI6400]>;
 def : ProcessorModel<"i6500", MipsI6400Model, [ImplI6500]>;
 
