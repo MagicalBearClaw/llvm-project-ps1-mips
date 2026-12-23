@@ -127,7 +127,12 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   instruction became the first one at the target and could read the stale
   register (nugget's MOD player, `MOD_Poll` at `-Os`). Before moving a block's
   first instruction, the filler now checks the instruction that will take its
-  place against every predecessor's slot load.
+  place against every predecessor's slot load. MIC-49 turned on the search
+  in successor blocks, which checked a load taken from a block's start
+  against itself and not against what follows it. A load moved into the
+  slots is now checked against the instruction left first in that block, the
+  other target of each conditional branch that gets a copy, and the load in
+  the slot of a call that falls into the block.
 * **Remaining differences from GCC.** Inline asm at the start of the next
   block gets a nop (H5); gas reads the asm text and may not. The hazard pass
   in `MipsBranchExpansion` does not re-check a load already in a delay slot,

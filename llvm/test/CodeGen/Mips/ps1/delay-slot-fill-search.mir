@@ -1,0 +1,282 @@
+# On the R3000A the delay slot filler also searches after a call and in the
+# successor blocks of a branch, as GCC's reorg does (MIC-49). Other MIPS CPUs
+# keep the upstream default, which searches backward only.
+#
+# RUN: llc %s -o - -mtriple=mipsel-sony-psx -run-pass=mips-delay-slot-filler \
+# RUN:   | FileCheck %s
+# RUN: llc %s -o - -mtriple=mipsel-unknown-none-elf -mcpu=mips1 \
+# RUN:   -run-pass=mips-delay-slot-filler | FileCheck %s --check-prefix=MIPS1
+# The options still turn the searches off.
+# RUN: llc %s -o - -mtriple=mipsel-sony-psx -run-pass=mips-delay-slot-filler \
+# RUN:   -disable-mips-df-forward-search -disable-mips-df-succbb-search \
+# RUN:   | FileCheck %s --check-prefix=NOSEARCH
+
+--- |
+  @g = global i32 0
+
+  define void @call_forward() { ret void }
+  define void @call_forward_keeps_load_gap() { ret void }
+  define void @branch_fallthrough() { ret void }
+  define void @succ_load_then_use() { ret void }
+  define void @succ_load_then_other() { ret void }
+  define void @cfi_before_call() { ret void }
+  define void @cfi_before_branch() { ret void }
+  define void @frame_load_other_path() { ret void }
+  define void @second_successor() { ret void }
+  declare void @f()
+...
+
+# The decrement after the call does not touch a register the call reads or
+# clobbers, so it can run in the call's slot.
+---
+name: call_forward
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: call_forward
+    ; CHECK:       JAL @f, csr_o32, implicit-def $ra {
+    ; CHECK-NEXT:    $s1 = ADDiu $s1, -1
+    ; CHECK-NEXT:  }
+    ; CHECK-NEXT:  PseudoReturn $ra, implicit $v0 {
+    ; CHECK-NEXT:    $v0 = ADDu $s1, $s1
+    ; NOSEARCH-LABEL: name: call_forward
+    ; NOSEARCH:       JAL @f, csr_o32, implicit-def $ra {
+    ; NOSEARCH-NEXT:    $zero = SLL $zero, 0
+    ; MIPS1-LABEL: name: call_forward
+    ; MIPS1:       JAL @f, csr_o32, implicit-def $ra {
+    ; MIPS1-NEXT:    $zero = SLL $zero, 0
+    ; MIPS1-NEXT:  }
+    ; MIPS1-NEXT:  $s1 = ADDiu $s1, -1
+    ; MIPS1-NEXT:  PseudoReturn $ra, implicit $v0 {
+    ; MIPS1-NEXT:    $v0 = ADDu $s1, $s1
+    JAL @f, csr_o32, implicit-def $ra
+    $s1 = ADDiu $s1, -1
+    $v0 = ADDu $s1, $s1
+    PseudoReturn $ra, implicit $v0
+...
+
+# The decrement sits in the load delay of `lw $s2`: moving it into the call's
+# slot would only move the NOP to the load.
+---
+name: call_forward_keeps_load_gap
+tracksRegLiveness: false
+body: |
+  bb.0:
+    ; CHECK-LABEL: name: call_forward_keeps_load_gap
+    ; CHECK:       JAL @f, csr_o32, implicit-def $ra {
+    ; CHECK-NEXT:    $zero = SLL $zero, 0
+    ; CHECK-NEXT:  }
+    ; CHECK-NEXT:  $s2 = LW $sp, 16
+    ; CHECK-NEXT:  $s1 = ADDiu $s1, -1
+    ; CHECK-NEXT:  $v0 = ADDu $s2, $s2
+    JAL @f, csr_o32, implicit-def $ra
+    $s2 = LW $sp, 16 :: (load (s32))
+    $s1 = ADDiu $s1, -1
+    $v0 = ADDu $s2, $s2
+    $v0 = ADDu $v0, $s1
+    PseudoReturn $ra, implicit $v0
+...
+
+# Nothing before the branch can move past it, but the first instruction of the
+# fall-through block writes $t1, which the target block does not read.
+---
+name: branch_fallthrough
+tracksRegLiveness: true
+body: |
+  ; CHECK-LABEL: name: branch_fallthrough
+  ; CHECK:       BLEZ $a0, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $t1 = OR $a0, $zero
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.1:
+  ; CHECK-NEXT:    liveins: $a0, $t1
+  ; CHECK:         PseudoReturn undef $ra, implicit $v0 {
+  ; CHECK-NEXT:      $v0 = ADDu $t1, $t1
+  ; NOSEARCH-LABEL: name: branch_fallthrough
+  ; NOSEARCH:       BLEZ $a0, %bb.2, implicit-def $at {
+  ; NOSEARCH-NEXT:    $zero = SLL $zero, 0
+  ; MIPS1-LABEL: name: branch_fallthrough
+  ; MIPS1:       BLEZ $a0, %bb.2, implicit-def $at {
+  ; MIPS1-NEXT:    $zero = SLL $zero, 0
+  ; MIPS1-NEXT:  }
+  bb.0:
+    successors: %bb.1(0x40000000), %bb.2(0x40000000)
+    liveins: $a0
+    BLEZ $a0, %bb.2, implicit-def $at
+
+  bb.1:
+    liveins: $a0
+    $t1 = OR $a0, $zero
+    $v0 = ADDu $t1, $t1
+    PseudoReturn undef $ra, implicit $v0
+
+  bb.2:
+    $v0 = ADDiu $zero, 0
+    PseudoReturn undef $ra, implicit $v0
+...
+
+# A load taken from the successor block runs in the jump's slot, right before
+# what stays first in that block. Here that reads the loaded register, so the
+# load stays and the slot gets a NOP.
+---
+name: succ_load_then_use
+tracksRegLiveness: true
+body: |
+  ; CHECK-LABEL: name: succ_load_then_use
+  ; CHECK:       J %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $zero = SLL $zero, 0
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.2:
+  ; CHECK:         $s0 = LW $a0, 0
+  ; CHECK-NEXT:    $v0 = ADDu $s0, $s0
+  bb.0:
+    successors: %bb.2
+    liveins: $a0
+    J %bb.2, implicit-def $at
+
+  bb.1:
+    PseudoReturn undef $ra
+
+  bb.2:
+    liveins: $a0
+    $s0 = LW $a0, 0 :: (load (s32) from @g)
+    $v0 = ADDu $s0, $s0
+    SW $v0, $a0, 4 :: (store (s32))
+    PseudoReturn undef $ra
+...
+
+# The same, but the instruction after the load does not read it.
+---
+name: succ_load_then_other
+tracksRegLiveness: true
+body: |
+  ; CHECK-LABEL: name: succ_load_then_other
+  ; CHECK:       J %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $s0 = LW $a0, 0
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.2:
+  ; CHECK:         $v1 = ADDiu $a1, 1
+  bb.0:
+    successors: %bb.2
+    liveins: $a0, $a1
+    J %bb.2, implicit-def $at
+
+  bb.1:
+    PseudoReturn undef $ra
+
+  bb.2:
+    liveins: $a0, $a1
+    $s0 = LW $a0, 0 :: (load (s32) from @g)
+    $v1 = ADDiu $a1, 1
+    $v0 = ADDu $s0, $s0
+    PseudoReturn undef $ra, implicit $v0, implicit $v1
+...
+
+# A prologue store can fill a call's slot: its CFI instruction moves to after
+# the slot, where the store now runs.
+---
+name: cfi_before_call
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $s0, $ra
+    ; CHECK-LABEL: name: cfi_before_call
+    ; CHECK:       JAL @f, csr_o32, implicit-def $ra {
+    ; CHECK-NEXT:    SW $s0, $sp, 16
+    ; CHECK-NEXT:  }
+    ; CHECK-NEXT:  CFI_INSTRUCTION offset $s0_64, -8
+    ; MIPS1-LABEL: name: cfi_before_call
+    ; MIPS1:       SW $s0, $sp, 16
+    ; MIPS1-NEXT:  CFI_INSTRUCTION offset $s0_64, -8
+    ; MIPS1-NEXT:  JAL @f, csr_o32, implicit-def $ra {
+    ; MIPS1-NEXT:    $zero = SLL $zero, 0
+    SW $s0, $sp, 16 :: (store (s32))
+    CFI_INSTRUCTION offset $s0, -8
+    JAL @f, csr_o32, implicit-def $ra
+    PseudoReturn undef $ra
+...
+
+# Before a branch, the CFI instruction moves to the start of the next block.
+---
+name: cfi_before_branch
+tracksRegLiveness: true
+body: |
+  ; CHECK-LABEL: name: cfi_before_branch
+  ; CHECK:       BLEZ $a0, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    SW $s0, $sp, 16
+  ; CHECK-NEXT:  }
+  ; CHECK:       bb.1:
+  ; CHECK-NOT:   {{[A-Z]}}
+  ; CHECK:         CFI_INSTRUCTION offset $s0_64, -8
+  ; MIPS1-LABEL: name: cfi_before_branch
+  ; MIPS1:       CFI_INSTRUCTION offset $s0_64, -8
+  ; MIPS1-NEXT:  BLEZ $a0, %bb.2, implicit-def $at {
+  ; MIPS1-NEXT:    $zero = SLL $zero, 0
+  bb.0:
+    successors: %bb.1, %bb.2
+    liveins: $a0, $s0
+    SW $s0, $sp, 16 :: (store (s32))
+    CFI_INSTRUCTION offset $s0, -8
+    BLEZ $a0, %bb.2, implicit-def $at
+
+  bb.1:
+    $v0 = ADDiu $zero, 1
+    $v0 = ADDu $v0, $v0
+    PseudoReturn undef $ra, implicit $v0
+
+  bb.2:
+    $v0 = ADDiu $zero, 0
+    PseudoReturn undef $ra, implicit $v0
+...
+
+# The fall-through block starts with a load at a constant offset from $sp. It
+# reads the frame, so it is safe on the taken path too, where $t1 is dead.
+---
+name: frame_load_other_path
+tracksRegLiveness: true
+body: |
+  ; CHECK-LABEL: name: frame_load_other_path
+  ; CHECK:       BLEZ $a0, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $t1 = LBu $sp, 72
+  ; CHECK-NEXT:  }
+  bb.0:
+    successors: %bb.1(0x70000000), %bb.2(0x10000000)
+    liveins: $a0
+    BLEZ $a0, %bb.2, implicit-def $at
+
+  bb.1:
+    $t1 = LBu $sp, 72 :: (load (s8))
+    $v0 = ADDiu $zero, 1
+    $v0 = ADDu $t1, $v0
+    PseudoReturn undef $ra, implicit $v0
+
+  bb.2:
+    $v0 = ADDiu $zero, 0
+    PseudoReturn undef $ra, implicit $v0
+...
+
+# The likelier successor, bb.2, starts with a write of $v1, which bb.1 reads.
+# bb.1's first instruction is free to move.
+---
+name: second_successor
+tracksRegLiveness: true
+body: |
+  ; CHECK-LABEL: name: second_successor
+  ; CHECK:       BLEZ $a0, %bb.2, implicit-def $at {
+  ; CHECK-NEXT:    $t1 = ADDiu $a0, 3
+  ; CHECK-NEXT:  }
+  bb.0:
+    successors: %bb.1(0x10000000), %bb.2(0x70000000)
+    liveins: $a0, $v1
+    BLEZ $a0, %bb.2, implicit-def $at
+
+  bb.1:
+    liveins: $a0, $v1
+    $t1 = ADDiu $a0, 3
+    $v0 = ADDu $t1, $v1
+    PseudoReturn undef $ra, implicit $v0
+
+  bb.2:
+    $v1 = ADDiu $zero, 7
+    $v0 = ADDu $v1, $v1
+    PseudoReturn undef $ra, implicit $v0
+...

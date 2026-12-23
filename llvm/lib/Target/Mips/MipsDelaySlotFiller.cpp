@@ -80,6 +80,36 @@ static cl::opt<bool> DisableBackwardSearch(
 
 extern cl::opt<CompactBranchPolicy> MipsCompactBranchPolicy;
 
+/// Forward search and successor block search are off by default. On the
+/// R3000A they are on, since GCC's reorg also fills slots from after a call
+/// and from a branch's successors (MIC-49). An explicit option wins.
+static bool isSearchEnabled(const cl::opt<bool> &Disable,
+                            const MipsSubtarget &STI) {
+  return Disable.getNumOccurrences() ? !Disable : STI.isR3000A();
+}
+
+/// Return true if taking \p Candidate out of its block would leave the
+/// instruction after it in the load delay of the one before it. Filling the
+/// slot would then only move the NOP to after the load.
+static bool removalExposesLoadDelay(const MachineInstr &Candidate,
+                                    const MipsInstrInfo &TII) {
+  const MachineBasicBlock &MBB = *Candidate.getParent();
+  const MachineInstr *Prev = nullptr, *Next = nullptr;
+  for (auto I = Candidate.getIterator(); I != MBB.instr_begin();)
+    if (!(--I)->isMetaInstruction()) {
+      Prev = &*I;
+      break;
+    }
+  for (auto I = std::next(Candidate.getIterator()), E = MBB.instr_end();
+       I != E; ++I)
+    if (!I->isMetaInstruction()) {
+      Next = &*I;
+      break;
+    }
+  return Prev && Next && TII.HasLoadDelaySlot(*Prev) &&
+         !TII.SafeInLoadDelaySlot(*Next, *Prev);
+}
+
 /// Return the first instruction that executes when control enters \p MBB, or
 /// null if it is unknown. Instructions that emit no code, such as DBG_VALUE,
 /// are looked past, and a block that emits nothing is followed into the block
@@ -95,6 +125,25 @@ static const MachineInstr *getFirstExecutedInstr(const MachineBasicBlock *MBB) {
   return nullptr;
 }
 
+/// Return the instruction that executes after \p MI in its block, following
+/// the fall-through if MI is the last one, or null if it is unknown.
+static const MachineInstr *getNextExecutedInstr(const MachineInstr &MI) {
+  const MachineBasicBlock *MBB = MI.getParent();
+  for (auto I = std::next(MI.getIterator()), E = MBB->instr_end(); I != E; ++I)
+    if (!I->isMetaInstruction())
+      return &*I;
+  const MachineBasicBlock *Next = MBB->getNextNode();
+  return Next && MBB->isSuccessor(Next) ? getFirstExecutedInstr(Next) : nullptr;
+}
+
+/// Return the first instruction that executes in \p MBB once \p Moved has
+/// been taken out of it, or null if it is unknown.
+static const MachineInstr *getFirstExecutedInstrWithout(
+    const MachineBasicBlock *MBB, const MachineInstr &Moved) {
+  const MachineInstr *First = getFirstExecutedInstr(MBB);
+  return First == &Moved ? getNextExecutedInstr(Moved) : First;
+}
+
 /// Return true if moving \p Candidate out of its block could expose a load in
 /// a predecessor's delay slot (MIPS I). If Candidate is the first instruction
 /// that executes in its block, the one after it becomes the first, and a load
@@ -107,16 +156,7 @@ static bool exposesPredDelaySlotLoad(const MachineInstr &Candidate,
   if (getFirstExecutedInstr(MBB) != &Candidate)
     return false;
 
-  const MachineInstr *NewFirst = nullptr;
-  for (auto I = std::next(Candidate.getIterator()), E = MBB->instr_end();
-       I != E && !NewFirst; ++I)
-    if (!I->isMetaInstruction())
-      NewFirst = &*I;
-  if (!NewFirst) {
-    const MachineBasicBlock *Next = MBB->getNextNode();
-    NewFirst =
-        Next && MBB->isSuccessor(Next) ? getFirstExecutedInstr(Next) : nullptr;
-  }
+  const MachineInstr *NewFirst = getNextExecutedInstr(Candidate);
   if (!NewFirst)
     return true;
 
@@ -250,8 +290,11 @@ namespace {
     /// This function sets all caller-saved registers in Defs.
     void setCallerSaved(const MachineInstr &MI);
 
-    /// This function sets all unallocatable registers in Defs.
-    void setUnallocatableRegs(const MachineFunction &MF);
+    /// This function sets all unallocatable registers in Defs. With
+    /// \p AllowSPReads, $sp goes in Uses instead: an instruction may still
+    /// read it, but not write it.
+    void setUnallocatableRegs(const MachineFunction &MF,
+                              bool AllowSPReads = false);
 
     /// Set bits in Uses corresponding to MBB's live-out registers except for
     /// the registers that are live-in to SuccBB.
@@ -304,13 +347,18 @@ namespace {
     bool hasHazard_(const MachineInstr &MI) override { return true; }
   };
 
-  /// This subclass accepts loads from stacks and constant loads.
+  /// This subclass accepts loads from stacks and constant loads. With
+  /// \p AllowFrameLoads, it also accepts any load at a constant offset from
+  /// $sp, whatever its memory operand says.
   class LoadFromStackOrConst : public InspectMemInstr {
   public:
-    LoadFromStackOrConst() : InspectMemInstr(false) {}
+    explicit LoadFromStackOrConst(bool AllowFrameLoads = false)
+        : InspectMemInstr(false), AllowFrameLoads(AllowFrameLoads) {}
 
   private:
     bool hasHazard_(const MachineInstr &MI) override;
+
+    bool AllowFrameLoads;
   };
 
   /// This subclass uses memory dependence information to determine whether a
@@ -394,11 +442,15 @@ namespace {
                         InspectMemInstr &IM) const;
 
     /// This function searches range [Begin, End) for an instruction that can be
-    /// moved to the delay slot. Returns true on success.
+    /// moved to the delay slot, skipping those \p Reject returns true for.
+    /// Returns true on success.
     template <typename IterTy>
-    bool searchRange(MachineBasicBlock &MBB, IterTy Begin, IterTy End,
-                     const BranchInformation &BranchInfo, RegDefsUses &RegDU,
-                     InspectMemInstr &IM, Iter Slot, IterTy &Filler) const;
+    bool searchRange(
+        MachineBasicBlock &MBB, IterTy Begin, IterTy End,
+        const BranchInformation &BranchInfo, RegDefsUses &RegDU,
+        InspectMemInstr &IM, Iter Slot, IterTy &Filler,
+        function_ref<bool(const MachineInstr &)> Reject = nullptr,
+        SmallVectorImpl<MachineInstr *> *PassedCFI = nullptr) const;
 
     /// This function searches in the backward direction for an instruction that
     /// can be moved to the delay slot. Returns true on success.
@@ -416,9 +468,13 @@ namespace {
     bool searchSuccBBs(MachineBasicBlock &MBB, Iter Slot,
                        const BranchInformation &BranchInfo) const;
 
-    /// Pick a successor block of MBB. Return NULL if MBB doesn't have a
-    /// successor block that is not a landing pad.
-    MachineBasicBlock *selectSuccBB(MachineBasicBlock &B) const;
+    /// This function searches SuccBB, one of MBB's successors, as
+    /// searchSuccBBs does.
+    bool searchSuccBB(MachineBasicBlock &MBB, MachineBasicBlock *SuccBB,
+                      Iter Slot, const BranchInformation &BranchInfo) const;
+
+    /// Return MBB's successors, likeliest first, up to the first landing pad.
+    SmallVector<MachineBasicBlock *, 2> selectSuccBBs(MachineBasicBlock &B) const;
 
     /// This function analyzes MBB and returns an instruction with an unoccupied
     /// slot that branches to Dst.
@@ -527,7 +583,8 @@ void RegDefsUses::setCallerSaved(const MachineInstr &MI) {
   Defs |= CallerSavedRegs;
 }
 
-void RegDefsUses::setUnallocatableRegs(const MachineFunction &MF) {
+void RegDefsUses::setUnallocatableRegs(const MachineFunction &MF,
+                                       bool AllowSPReads) {
   BitVector AllocSet = TRI.getAllocatableSet(MF);
 
   for (unsigned R : AllocSet.set_bits())
@@ -538,6 +595,14 @@ void RegDefsUses::setUnallocatableRegs(const MachineFunction &MF) {
   AllocSet.set(Mips::ZERO_64);
 
   Defs |= AllocSet.flip();
+
+  // Every predecessor of a block enters it with the same $sp, so a read of
+  // $sp may move to the end of one.
+  if (AllowSPReads)
+    for (MCRegister SP : {Mips::SP, Mips::SP_64}) {
+      Defs.reset(SP.id());
+      Uses.set(SP.id());
+    }
 }
 
 void RegDefsUses::addLiveOut(const MachineBasicBlock &MBB,
@@ -617,6 +682,15 @@ bool InspectMemInstr::hasHazard(const MachineInstr &MI) {
 bool LoadFromStackOrConst::hasHazard_(const MachineInstr &MI) {
   if (MI.mayStore())
     return true;
+
+  // A load at a constant offset from $sp reads the frame, so it cannot fault
+  // on a path it was not meant for. A local array read through a variable
+  // index is not one: its memory operand names the array, but the index may
+  // be out of range on the other path.
+  if (AllowFrameLoads && !MI.hasOrderedMemoryRef() && MI.getNumOperands() > 2 &&
+      MI.getOperand(1).isReg() && MI.getOperand(1).getReg() == Mips::SP &&
+      MI.getOperand(2).isImm())
+    return false;
 
   if (!MI.hasOneMemOperand() || !(*MI.memoperands_begin())->getPseudoValue())
     return true;
@@ -833,11 +907,12 @@ bool MipsDelaySlotFiller::runOnMachineBasicBlock(
 }
 
 template <typename IterTy>
-bool MipsDelaySlotFiller::searchRange(MachineBasicBlock &MBB, IterTy Begin,
-                                      IterTy End,
-                                      const BranchInformation &BranchInfo,
-                                      RegDefsUses &RegDU, InspectMemInstr &IM,
-                                      Iter Slot, IterTy &Filler) const {
+bool MipsDelaySlotFiller::searchRange(
+    MachineBasicBlock &MBB, IterTy Begin, IterTy End,
+    const BranchInformation &BranchInfo, RegDefsUses &RegDU,
+    InspectMemInstr &IM, Iter Slot, IterTy &Filler,
+    function_ref<bool(const MachineInstr &)> Reject,
+    SmallVectorImpl<MachineInstr *> *PassedCFI) const {
   for (IterTy I = Begin; I != End;) {
     IterTy CurrI = I;
     ++I;
@@ -856,6 +931,11 @@ bool MipsDelaySlotFiller::searchRange(MachineBasicBlock &MBB, IterTy Begin,
                  CurrI->dump());
       // However, we still need to update the register def-use information.
       RegDU.update(*CurrI, 0, CurrI->getNumOperands());
+      continue;
+    }
+
+    if (PassedCFI && CurrI->isCFIInstruction()) {
+      PassedCFI->push_back(&*CurrI);
       continue;
     }
 
@@ -879,6 +959,12 @@ bool MipsDelaySlotFiller::searchRange(MachineBasicBlock &MBB, IterTy Begin,
 
     bool InMicroMipsMode = STI.inMicroMipsMode();
     const MipsInstrInfo *TII = STI.getInstrInfo();
+
+    if (STI.isR3000A() && removalExposesLoadDelay(*CurrI, *TII))
+      continue;
+
+    if (Reject && Reject(*CurrI))
+      continue;
     unsigned Opcode = (*Slot).getOpcode();
 
     // In mips1-4, should not put mflo into the delay slot for the return.
@@ -926,8 +1012,22 @@ bool MipsDelaySlotFiller::searchBackward(
   RegDU.init(Slot);
 
   MachineBasicBlock::iterator SlotI = Slot;
+
+  // A CFI instruction ends the search upstream. On the R3000A the search goes
+  // past it, as GCC's does, and the CFI instructions passed move to right
+  // after the slot, where the instruction they describe now runs: after a
+  // call, or at the start of the next block for a branch that ends its block.
+  // The CFI rules are taken in address order, so each address keeps its rule.
+  MachineBasicBlock *NextMBB = MBB.getNextNode();
+  bool LookPastCFI = Fn->getSubtarget<MipsSubtarget>().isR3000A() &&
+                     (!Slot.isTerminator() ||
+                      (std::next(SlotI) == MBB.end() && NextMBB &&
+                       !NextMBB->isBeginSection()));
+  SmallVector<MachineInstr *, 4> PassedCFI;
+
   if (!searchRange(MBB, ++SlotI.getReverse(), MBB.rend(), BranchInfo, RegDU,
-                   MemDU, Slot, Filler)) {
+                   MemDU, Slot, Filler, nullptr,
+                   LookPastCFI ? &PassedCFI : nullptr)) {
     LLVM_DEBUG(dbgs() << DEBUG_TYPE ": could not find instruction for delay "
                                     "slot using backwards search.\n");
     return false;
@@ -935,6 +1035,17 @@ bool MipsDelaySlotFiller::searchBackward(
 
   MBB.splice(std::next(SlotI), &MBB, Filler.getReverse());
   MIBundleBuilder(MBB, SlotI, std::next(SlotI, 2));
+
+  // PassedCFI is in reverse order; each one goes before the previous.
+  if (!PassedCFI.empty()) {
+    MachineBasicBlock *Dest = Slot.isTerminator() ? NextMBB : &MBB;
+    MachineBasicBlock::iterator Pos =
+        Slot.isTerminator() ? NextMBB->begin() : std::next(SlotI);
+    for (MachineInstr *CFI : PassedCFI) {
+      Dest->splice(Pos, &MBB, CFI->getIterator());
+      Pos = CFI->getIterator();
+    }
+  }
   ++UsefulSlots;
   return true;
 }
@@ -943,7 +1054,9 @@ bool MipsDelaySlotFiller::searchForward(
     MachineBasicBlock &MBB, Iter Slot,
     const BranchInformation &BranchInfo) const {
   // Can handle only calls.
-  if (DisableForwardSearch || !Slot->isCall())
+  if (!isSearchEnabled(DisableForwardSearch,
+                       MBB.getParent()->getSubtarget<MipsSubtarget>()) ||
+      !Slot->isCall())
     return false;
 
   RegDefsUses RegDU(*MBB.getParent()->getSubtarget().getRegisterInfo());
@@ -968,14 +1081,28 @@ bool MipsDelaySlotFiller::searchForward(
 bool MipsDelaySlotFiller::searchSuccBBs(
     MachineBasicBlock &MBB, Iter Slot,
     const BranchInformation &BranchInfo) const {
-  if (DisableSuccBBSearch)
+  // What is live into the other successors is only known with liveness.
+  if (!isSearchEnabled(DisableSuccBBSearch,
+                       MBB.getParent()->getSubtarget<MipsSubtarget>()) ||
+      !MBB.getParent()->getProperties().hasTracksLiveness())
     return false;
 
-  MachineBasicBlock *SuccBB = selectSuccBB(MBB);
+  // Upstream tries the most likely successor only. On the R3000A, the other
+  // one is tried too when that fails, as GCC fills from the branch target or
+  // from the fall-through path.
+  SmallVector<MachineBasicBlock *, 2> SuccBBs = selectSuccBBs(MBB);
+  if (!MBB.getParent()->getSubtarget<MipsSubtarget>().isR3000A() &&
+      SuccBBs.size() > 1)
+    SuccBBs.resize(1);
+  for (MachineBasicBlock *SuccBB : SuccBBs)
+    if (searchSuccBB(MBB, SuccBB, Slot, BranchInfo))
+      return true;
+  return false;
+}
 
-  if (!SuccBB)
-    return false;
-
+bool MipsDelaySlotFiller::searchSuccBB(
+    MachineBasicBlock &MBB, MachineBasicBlock *SuccBB, Iter Slot,
+    const BranchInformation &BranchInfo) const {
   RegDefsUses RegDU(*MBB.getParent()->getSubtarget().getRegisterInfo());
   bool HasMultipleSuccs = false;
   BB2BrMap BrMap;
@@ -990,19 +1117,54 @@ bool MipsDelaySlotFiller::searchSuccBBs(
 
   // Do not allow moving instructions which have unallocatable register operands
   // across basic block boundaries.
-  RegDU.setUnallocatableRegs(*Fn);
+  RegDU.setUnallocatableRegs(*Fn,
+                             Fn->getSubtarget<MipsSubtarget>().isR3000A());
 
   // Only allow moving loads from stack or constants if any of the SuccBB's
   // predecessors have multiple successors.
   if (HasMultipleSuccs) {
-    IM.reset(new LoadFromStackOrConst());
+    IM.reset(new LoadFromStackOrConst(
+        Fn->getSubtarget<MipsSubtarget>().isR3000A()));
   } else {
     const MachineFrameInfo &MFI = Fn->getFrameInfo();
     IM.reset(new MemDefsUses(&MFI));
   }
 
+  // On MIPS I, a load moved into the slots is followed by what stays first in
+  // SuccBB, or, after a conditional branch, by the first instruction of its
+  // other successor. A load after a call that falls into SuccBB is followed
+  // by the copy appended there. Branch expansion does not look into delay
+  // slots, so these must be checked here.
+  const MipsSubtarget &STI = Fn->getSubtarget<MipsSubtarget>();
+  const MipsInstrInfo &TII = *STI.getInstrInfo();
+  auto LoadDelayHazard = [&](const MachineInstr &Candidate) {
+    if (!STI.hasLoadDelaySlots())
+      return false;
+    auto Unsafe = [&](const MachineInstr *Next, const MachineInstr &Load) {
+      return TII.HasLoadDelaySlot(Load) &&
+             (!Next || !TII.SafeInLoadDelaySlot(*Next, Load));
+    };
+    if (Unsafe(getFirstExecutedInstrWithout(SuccBB, Candidate), Candidate))
+      return true;
+    for (const auto &[Pred, Br] : BrMap) {
+      if (!Br) {
+        auto Last = Pred->getLastNonDebugInstr();
+        if (Last != Pred->end() && Last->isBundledWithSucc() &&
+            Unsafe(&Candidate, *std::next(Last.getInstrIterator())))
+          return true;
+        continue;
+      }
+      if (Br->isUnconditionalBranch())
+        continue;
+      for (const MachineBasicBlock *S : Pred->successors())
+        if (S != SuccBB && Unsafe(getFirstExecutedInstr(S), Candidate))
+          return true;
+    }
+    return false;
+  };
+
   if (!searchRange(MBB, SuccBB->begin(), SuccBB->end(), BranchInfo, RegDU, *IM,
-                   Slot, Filler))
+                   Slot, Filler, LoadDelayHazard))
     return false;
 
   insertDelayFiller(Filler, BrMap);
@@ -1012,20 +1174,21 @@ bool MipsDelaySlotFiller::searchSuccBBs(
   return true;
 }
 
-MachineBasicBlock *
-MipsDelaySlotFiller::selectSuccBB(MachineBasicBlock &B) const {
-  if (B.succ_empty())
-    return nullptr;
-
-  // Select the successor with the larget edge weight.
+SmallVector<MachineBasicBlock *, 2>
+MipsDelaySlotFiller::selectSuccBBs(MachineBasicBlock &B) const {
+  // The successors with the largest edge weight first. A landing pad ends the
+  // list: upstream gives up if the likeliest successor is one.
   auto &Prob = getAnalysis<MachineBranchProbabilityInfoWrapperPass>().getMBPI();
-  MachineBasicBlock *S =
-      *llvm::max_element(B.successors(), [&](const MachineBasicBlock *Dst0,
-                                             const MachineBasicBlock *Dst1) {
-        return Prob.getEdgeProbability(&B, Dst0) <
-               Prob.getEdgeProbability(&B, Dst1);
-      });
-  return S->isEHPad() ? nullptr : S;
+  SmallVector<MachineBasicBlock *, 2> Succs(B.successors());
+  llvm::stable_sort(Succs, [&](const MachineBasicBlock *Dst0,
+                               const MachineBasicBlock *Dst1) {
+    return Prob.getEdgeProbability(&B, Dst0) >
+           Prob.getEdgeProbability(&B, Dst1);
+  });
+  auto *EHPad = llvm::find_if(
+      Succs, [](const MachineBasicBlock *S) { return S->isEHPad(); });
+  Succs.erase(EHPad, Succs.end());
+  return Succs;
 }
 
 std::pair<MipsInstrInfo::BranchType, MachineInstr *>
