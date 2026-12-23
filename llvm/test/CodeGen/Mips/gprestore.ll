@@ -252,10 +252,9 @@ define void @f0() nounwind {
 ; MIPS1-PSX-NEXT:  $tmp3:
 ; MIPS1-PSX-NEXT:    jalr $25
 ; MIPS1-PSX-NEXT:    move $gp, $16
+; MIPS1-PSX-NEXT:    lw $ra, 28($sp) # 4-byte Folded Reload
 ; MIPS1-PSX-NEXT:    lw $16, 20($sp) # 4-byte Folded Reload
 ; MIPS1-PSX-NEXT:    lw $17, 24($sp) # 4-byte Folded Reload
-; MIPS1-PSX-NEXT:    lw $ra, 28($sp) # 4-byte Folded Reload
-; MIPS1-PSX-NEXT:    nop
 ; MIPS1-PSX-NEXT:    jr $ra
 ; MIPS1-PSX-NEXT:    addiu $sp, $sp, 32
 entry:

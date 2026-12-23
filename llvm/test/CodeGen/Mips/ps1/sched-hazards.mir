@@ -1,0 +1,97 @@
+# The post-RA scheduler fills the R3000A's hazard slots with independent
+# instructions instead of leaving them to the NOPs of MipsBranchExpansion
+# (MIC-48). Its hazard recognizer has the rules of docs/ps1/hazards.md:
+#
+#  * the instruction after a load, mfc0, mfc2 or cfc2 must not read the result;
+#  * the two after mflo must not write LO, nor those after mfhi HI;
+#  * a GTE command waits two instructions after a write to a GTE register.
+#
+# When nothing independent is left, the scheduler leaves the NOP to
+# MipsBranchExpansion, which runs after the delay slot filler.
+#
+# RUN: llc %s -o - -mtriple=mipsel-sony-psx -run-pass=post-RA-sched \
+# RUN:   | FileCheck %s
+# Other MIPS CPUs keep the post-RA scheduler at -O3 only.
+# RUN: llc %s -o - -mtriple=mipsel-unknown-none-elf -mcpu=mips1 \
+# RUN:   -run-pass=post-RA-sched 2>&1 | FileCheck %s --check-prefix=MIPS1
+---
+name: load_use
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $a1
+    ; CHECK-LABEL: name: load_use
+    ; CHECK:       $v0 = LW {{.*}}$a0, 0
+    ; CHECK-NEXT:  $v1 = ADDiu {{.*}}$a1, 1
+    ; CHECK-NEXT:  $v0 = ADDiu killed $v0, 1
+    ; MIPS1-LABEL: name: load_use
+    ; MIPS1:       $v0 = LW $a0, 0
+    ; MIPS1-NEXT:  $v0 = ADDiu killed $v0, 1
+    ; MIPS1-NEXT:  $v1 = ADDiu
+    $v0 = LW $a0, 0
+    $v0 = ADDiu killed $v0, 1
+    $v1 = ADDiu killed $a1, 1
+    PseudoReturn undef $ra, implicit $v0, implicit $v1
+...
+---
+name: load_use_nothing_else
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0
+    ; CHECK-LABEL: name: load_use_nothing_else
+    ; CHECK:       $v0 = LW killed $a0, 0
+    ; CHECK-NEXT:  $v0 = ADDiu killed $v0, 1
+    $v0 = LW killed $a0, 0
+    $v0 = ADDiu killed $v0, 1
+    PseudoReturn undef $ra, implicit $v0
+...
+---
+name: mfc0_use
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a1, $cop012
+    ; CHECK-LABEL: name: mfc0_use
+    ; CHECK:       $v0 = MFC0 {{.*}}$cop012, 0
+    ; CHECK-NEXT:  $v1 = ADDiu {{.*}}$a1, 1
+    ; CHECK-NEXT:  $v0 = ADDiu killed $v0, 1
+    $v0 = MFC0 $cop012, 0
+    $v0 = ADDiu killed $v0, 1
+    $v1 = ADDiu killed $a1, 1
+    PseudoReturn undef $ra, implicit $v0, implicit $v1
+...
+---
+name: mflo_then_mult
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $a1, $a2, $a3, $ac0
+    ; CHECK-LABEL: name: mflo_then_mult
+    ; CHECK:       $v0 = MFLO
+    ; CHECK-NEXT:  ADDiu
+    ; CHECK-NEXT:  ADDiu
+    ; CHECK-NEXT:  MULT
+    $v0 = MFLO implicit $ac0
+    MULT killed $a0, killed $a1, implicit-def $hi0, implicit-def $lo0
+    $v1 = ADDiu killed $a2, 1
+    $t0 = ADDiu killed $a3, 1
+    PseudoReturn undef $ra, implicit $v0, implicit $v1, implicit $t0, implicit $lo0
+...
+---
+name: gte_write_then_command
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $a0, $a1, $a2
+    ; CHECK-LABEL: name: gte_write_then_command
+    ; CHECK:       MTC2
+    ; CHECK-NEXT:  ADDiu
+    ; CHECK-NEXT:  ADDiu
+    ; CHECK-NEXT:  COP2_CO 1572865
+    $cop20 = MTC2 killed $a0, 0
+    COP2_CO 1572865
+    dead $t0 = ADDiu killed $a1, 1
+    dead $t1 = ADDiu killed $a2, 1
+    PseudoReturn undef $ra
+...

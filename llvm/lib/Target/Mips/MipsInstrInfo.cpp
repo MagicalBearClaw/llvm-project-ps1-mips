@@ -14,6 +14,7 @@
 #include "MCTargetDesc/MipsBaseInfo.h"
 #include "MCTargetDesc/MipsMCTargetDesc.h"
 #include "Mips.h"
+#include "MipsHazardRecognizer.h"
 #include "MipsSubtarget.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -60,6 +61,13 @@ MCInst MipsInstrInfo::getNop() const {
       .addReg(Mips::ZERO)
       .addReg(Mips::ZERO)
       .addImm(0);
+}
+
+ScheduleHazardRecognizer *MipsInstrInfo::CreateTargetPostRAHazardRecognizer(
+    const InstrItineraryData *II, const ScheduleDAG *DAG) const {
+  if (Subtarget.hasLoadDelaySlots())
+    return new MipsHazardRecognizer(*this, DAG);
+  return TargetInstrInfo::CreateTargetPostRAHazardRecognizer(II, DAG);
 }
 
 /// insertNoop - If data hazard condition is found insert the target nop
