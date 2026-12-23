@@ -58,6 +58,43 @@ I-cache misses.
   pre-RA MachineScheduler. It would save more load delay `nop`s, but it
   made micro/mult-div 10% slower. Scheduling around mult/div is MIC-50.
 
+## Branch delay slots
+
+`MipsDelaySlotFiller` fills each branch, jump and call slot after scheduling.
+Upstream it only searches backward, in the slot's own block. On the R3000A
+it also searches where GCC's reorg does (MIC-49):
+
+* **After a call.** An instruction after a `jal` that doesn't touch memory,
+  a caller-saved register or `$ra` runs in the slot, before the callee.
+* **In a successor block.** If nothing before a branch can move, the first
+  movable instruction of a successor goes in the slot, with a copy in the
+  slot of every other branch into that block. The likelier successor is
+  tried first, then the other. After a conditional branch the instruction
+  also runs on the other path, so it must not write a register live there.
+  It can't be a store, and a load must be from the stack or the constant
+  pool, or at a constant offset from `$sp`. Volatile loads never move.
+  `$sp` may be read but not written.
+* **Past CFI instructions.** A prologue store can fill the slot. Its CFI
+  instruction moves to just after the slot, where the store now runs: after
+  a call, or at the start of the next block for a branch. CFI rules apply in
+  address order, so `.debug_frame` stays exact.
+
+On MIPS I a load put in a slot is checked against what runs next on every
+path. That is the first instruction left in the successor, and the other
+target of a conditional branch. `MipsBranchExpansion` doesn't look inside
+delay slots, so the filler must get this right. The filler also leaves an
+instruction alone if taking it would put a load's user right after the load:
+that would only move the `nop`. Other CPUs keep the backward search, and the
+`-disable-mips-df-forward-search` and `-disable-mips-df-succbb-search`
+options still apply.
+
+Filled slots on the benchmark corpus (C code, linked ELFs):
+
+| | clang before | clang after | GCC 16 |
+|---|---|---|---|
+| -O2 | 62.3% | 82.6% | 76.8% |
+| -Os | 59.6% | 81.1% | 75.0% |
+
 ## Validation
 
 `llvm/test/tools/llvm-mca/Mips/R3000A/stalls.s` checks every latency and

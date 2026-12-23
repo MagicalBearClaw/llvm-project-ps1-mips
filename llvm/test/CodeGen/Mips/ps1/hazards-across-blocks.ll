@@ -12,7 +12,12 @@
 ; Loads in branch delay slots are covered by load-delay-control-flow.ll and
 ; load-delay-slot-debug.mir.
 ;
-; RUN: llc < %s -mtriple=mipsel-sony-psx -relocation-model=static | FileCheck %s
+; The delay slot filler searches backward only here: its successor block
+; search (MIC-49) would rotate these loops and fill the very slots tested.
+;
+; RUN: llc < %s -mtriple=mipsel-sony-psx -relocation-model=static \
+; RUN:   -disable-mips-df-succbb-search -disable-mips-df-forward-search \
+; RUN:   | FileCheck %s
 
 ; The loop header reads the loaded value first: one nop before the label.
 define i32 @load_falls_into_use(ptr %p, i32 %n) {
