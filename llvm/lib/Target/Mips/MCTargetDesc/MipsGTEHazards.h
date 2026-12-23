@@ -82,6 +82,52 @@ inline Access getAccess(unsigned Opcode, unsigned Reg) {
   }
 }
 
+/// The cycles the GTE command `cop2 Imm` runs for, from the table in psx-spx
+/// (GTE Opcode Summary), or 0 if bits 0-5 are not a command. The other bits
+/// (sf, mx, v, cv, lm and the "fake" command number) don't change it. The
+/// R3000A scheduling model uses this (MipsScheduleR3000A.td).
+inline unsigned commandCycles(int64_t Imm) {
+  switch (Imm & 0x3f) {
+  case 0x28: // SQR
+  case 0x2d: // AVSZ3
+  case 0x3d: // GPF
+  case 0x3e: // GPL
+    return 5;
+  case 0x0c: // OP
+  case 0x2e: // AVSZ4
+    return 6;
+  case 0x06: // NCLIP
+  case 0x10: // DPCS
+  case 0x11: // INTPL
+  case 0x12: // MVMVA
+  case 0x29: // DCPL
+    return 8;
+  case 0x1c: // CC
+    return 11;
+  case 0x14: // CDP
+    return 13;
+  case 0x1e: // NCS
+    return 14;
+  case 0x01: // RTPS
+    return 15;
+  case 0x1b: // NCCS
+  case 0x2a: // DPCT
+    return 17;
+  case 0x13: // NCDS
+    return 19;
+  case 0x30: // RTPT
+    return 23;
+  case 0x20: // NCT
+    return 30;
+  case 0x3f: // NCCT
+    return 39;
+  case 0x16: // NCDT
+    return 44;
+  default:
+    return 0;
+  }
+}
+
 /// Whether \p Opcode is a COP2 instruction: a move, load, store or command.
 inline bool isCOP2(unsigned Opcode) {
   return Opcode == Mips::COP2_CO || cop2OperandIndex(Opcode) >= 0;
