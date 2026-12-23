@@ -60,6 +60,15 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   a `nop` when the next instruction, looking through fall-through blocks,
   reads the loaded register. `HasLoadDelaySlot` covers LB, LBu, LH, LHu, LW,
   LWL and LWR. It does **not** cover LWC1, LWC2, MFC0, MFC2 or CFC2 (see H5, H6).
+* **LLVM scheduling (MIC-48).** On MIPS I, the post-RA scheduler's
+  `MipsHazardRecognizer` fills the slot with an independent instruction when
+  one is ready, like GCC. It has the same rules (`HasLoadDelaySlot`,
+  `SafeInLoadDelaySlot`), also for H4 to H6. With nothing ready it stalls
+  rather than putting in a `nop`. The delay slot filler still moves
+  instructions after it, so `MipsBranchExpansion` pads what is left. r3000a
+  runs the post-RA scheduler from `-O1`, `-Os` included, with critical-path
+  anti-dependence breaking; other CPUs only at `-O3`. MIPS I also restores
+  `$ra` first in the epilogue, as GCC does, so `jr $ra` needs no `nop`.
 * **gas details** (binutils 2.47, measured for MIC-19):
   * A store, a base register and a branch operand all count as reads.
   * `lwl`/`lwr` never wait for a load to their own destination, which they
