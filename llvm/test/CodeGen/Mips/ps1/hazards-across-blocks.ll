@@ -57,7 +57,8 @@ exit:
 }
 
 ; mflo ends the entry block and the loop header multiplies first: two nops.
-; On the back edge, addiu, bnez and the delay slot already separate them.
+; On the back edge, bnez and the delay slot already separate them. The
+; post-RA scheduler puts the addiu after the multiply (MIC-48).
 define i32 @mflo_falls_into_mult(i32 %a, i32 %b, i32 %n) {
 ; CHECK-LABEL: mflo_falls_into_mult:
 ; CHECK:       mflo $2
@@ -66,8 +67,8 @@ define i32 @mflo_falls_into_mult(i32 %a, i32 %b, i32 %n) {
 ; CHECK-NEXT:  $BB2_1:
 ; CHECK-NEXT:  # =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:  mult $2, $6
-; CHECK-NEXT:  mflo $2
 ; CHECK-NEXT:  addiu $6, $6, -1
+; CHECK-NEXT:  mflo $2
 ; CHECK-NEXT:  bnez $6, $BB2_1
 ; CHECK-NEXT:  nop
 entry:

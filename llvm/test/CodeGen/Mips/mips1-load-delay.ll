@@ -28,11 +28,16 @@ entry:
   ; ALL:        lw $2, 0($2)
   %add = add nsw i32 %1, %3
   ret i32 %add
-  ; ALL:        lw $ra, 12($sp)
-  ; MIPS1:      nop
+  ; MIPS I restores $ra first, so jr $ra needs no nop (MIC-48).
+  ; MIPS1:      lw $ra, 12($sp)
+  ; MIPS1-NEXT: lw $fp, 8($sp)
+  ; MIPS1-NEXT: jr $ra
+  ; MIPS2:      lw $ra, 12($sp)
   ; MIPS2-NOT:  nop
+  ; MIPS2:      jr $ra
+  ; MIPS32:     lw $ra, 12($sp)
   ; MIPS32-NOT: nop
-  ; ALL:        jr $ra
+  ; MIPS32:     jr $ra
 }
 
 attributes #0 = { noinline nounwind optnone "frame-pointer"="all" "min-legal-vector-width"="0" "no-trapping-math"="true" "stack-protector-buffer-size"="8" "target-features"="-noabicalls" }

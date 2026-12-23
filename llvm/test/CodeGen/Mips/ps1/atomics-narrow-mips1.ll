@@ -15,7 +15,7 @@ define i1 @cmpxchg_i8(ptr %p, i8 %e, i8 %v) {
 ; CHECK:       jal __sync_val_compare_and_swap_1
 ; CHECK-NOT:   {{sll|sra}}
 ; CHECK:       xor $[[X:[0-9]+]], $2, $[[E]]
-; CHECK-NEXT:  sltiu $2, $[[X]], 1
+; CHECK:       sltiu $2, $[[X]], 1
 ; CHECK:       .end cmpxchg_i8
 ;
 ; MIPS2-LABEL: cmpxchg_i8:

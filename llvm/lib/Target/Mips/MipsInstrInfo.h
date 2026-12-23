@@ -122,6 +122,12 @@ public:
 
   bool isAsCheapAsAMove(const MachineInstr &MI) const override;
 
+  /// On CPUs with load delay slots (MIPS I), the post-RA scheduler fills
+  /// hazard slots with independent instructions (MipsHazardRecognizer.h).
+  ScheduleHazardRecognizer *
+  CreateTargetPostRAHazardRecognizer(const InstrItineraryData *II,
+                                     const ScheduleDAG *DAG) const override;
+
   /// Insert nop instruction when hazard condition is found
   void insertNoop(MachineBasicBlock &MBB,
                   MachineBasicBlock::iterator MI) const override;

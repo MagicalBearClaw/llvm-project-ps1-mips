@@ -745,6 +745,28 @@ MipsSEFrameLowering::getFrameIndexReference(const MachineFunction &MF, int FI,
                                MFI.getOffsetAdjustment());
 }
 
+// On MIPS I, restore $ra first, as GCC does (MIC-48). The epilogue ends with
+// jr $ra, and a load needs one instruction before its use: with $ra restored
+// last, as in the default reverse order, a NOP has to go between them.
+bool MipsSEFrameLowering::restoreCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+    MutableArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
+  if (!STI.hasLoadDelaySlots())
+    return false;
+
+  const TargetInstrInfo &TII = *STI.getInstrInfo();
+  auto IsRA = [](const CalleeSavedInfo &CI) {
+    return CI.getReg() == Mips::RA || CI.getReg() == Mips::RA_64;
+  };
+  for (const CalleeSavedInfo &CI : CSI)
+    if (IsRA(CI))
+      restoreCalleeSavedRegister(MBB, MI, CI, &TII, TRI);
+  for (const CalleeSavedInfo &CI : reverse(CSI))
+    if (!IsRA(CI))
+      restoreCalleeSavedRegister(MBB, MI, CI, &TII, TRI);
+  return true;
+}
+
 bool MipsSEFrameLowering::spillCalleeSavedRegisters(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
     ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {

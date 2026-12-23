@@ -251,8 +251,17 @@ void MipsSubtarget::getCriticalPathRCs(RegClassVector &CriticalPathRCs) const {
                                         : &Mips::GPR32RegClass);
 }
 
+// On the R3000A the post-RA scheduler fills load delay and HI/LO hazard slots
+// (MIC-48), which saves NOPs at every level: -Os too.
 CodeGenOptLevel MipsSubtarget::getOptLevelToEnablePostRAScheduler() const {
-  return CodeGenOptLevel::Aggressive;
+  return IsR3000A ? CodeGenOptLevel::Less : CodeGenOptLevel::Aggressive;
+}
+
+// Register reuse after allocation, $at above all, ties instructions together
+// that could fill a slot. Renaming on the critical path frees some of them.
+TargetSubtargetInfo::AntiDepBreakMode
+MipsSubtarget::getAntiDepBreakMode() const {
+  return IsR3000A ? ANTIDEP_CRITICAL : ANTIDEP_NONE;
 }
 
 MipsSubtarget &

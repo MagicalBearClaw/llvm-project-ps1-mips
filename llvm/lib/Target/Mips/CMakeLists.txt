@@ -39,6 +39,7 @@ add_llvm_target(MipsCodeGen
   MipsDelaySlotFiller.cpp
   MipsExpandPseudo.cpp
   MipsFastISel.cpp
+  MipsHazardRecognizer.cpp
   MipsInstrInfo.cpp
   MipsInstructionSelector.cpp
   MipsISelDAGToDAG.cpp
