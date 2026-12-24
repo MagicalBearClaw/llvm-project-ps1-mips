@@ -76,6 +76,13 @@ public:
     return SrcAS < 256 && DestAS < 256;
   }
 
+  /// PS1 code is static, single-module bare metal, and GCC's -fipa-ra is on
+  /// from -O1 there, so turn on interprocedural register allocation for psx
+  /// when optimizing. Other MIPS targets keep the LLVM default.
+  bool useIPRA() const override {
+    return getTargetTriple().isOSPSX() && getOptLevel() != CodeGenOptLevel::None;
+  }
+
   bool isLittleEndian() const { return isLittle; }
   const MipsABIInfo &getABI() const { return ABI; }
 };
