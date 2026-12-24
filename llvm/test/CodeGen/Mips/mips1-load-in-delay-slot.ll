@@ -3,7 +3,7 @@
 
 @data = internal global <{ [1 x i8] }> <{ [1 x i8] c"\00" }>, align 4
 
-define internal fastcc void @test() unnamed_addr #0 {
+define fastcc void @test() unnamed_addr #0 {
 ; MIPS1-PSX-LABEL: test:
 ; MIPS1-PSX:       # %bb.0: # %start
 ; MIPS1-PSX-NEXT:    lui $2, %hi(_gp_disp)
