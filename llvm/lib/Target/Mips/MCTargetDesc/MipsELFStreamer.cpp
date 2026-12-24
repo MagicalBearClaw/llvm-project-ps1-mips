@@ -61,7 +61,9 @@ static MipsELFStreamer::HazardSource getHazardSource(const MCInst &Inst) {
     return {Src::ReadHiLo, Mips::LO0};
   case Mips::MFHI:
     return {Src::ReadHiLo, Mips::HI0};
+  // mtc0 records the COP0 register written: SR enables COP2.
   case Mips::MTC0:
+    return {Src::CopWrite, Inst.getOperand(0).getReg()};
   case Mips::MTC2:
   case Mips::CTC2:
     return {Src::CopWrite, MCRegister()};
@@ -169,7 +171,17 @@ unsigned MipsELFStreamer::requiredDistance(const HistoryEntry &Entry,
       Gas = isCopInstruction(*Inst) ? 1 : 0;
     break;
   }
-  return std::max(Gas, Gte);
+  // On the PS1, COP2 is enabled about two cycles after SR bit 30 is set
+  // (psx-spx, COP0 Status Register), and a store delay counts cycles, not
+  // opcodes (psx-spx, Caution - Store Delay). Code runs from cached RAM, so
+  // that is two instructions before any COP2 instruction. gas pads one, and
+  // only before the coprocessor instructions it knows (docs/ps1/hazards.md,
+  // H7).
+  unsigned CopEnable = 0;
+  if (Src.Kind == HazardSource::CopWrite && Src.Reg == Mips::COP012 && Inst &&
+      STI && getGteAccess(*Inst, *STI).Kind != MipsGTE::Access::None)
+    CopEnable = 2;
+  return std::max({Gas, Gte, CopEnable});
 }
 
 unsigned MipsELFStreamer::nopsBefore(const MCInst *Inst, bool Reorder,

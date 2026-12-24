@@ -174,6 +174,8 @@ def HasMips2     :    Predicate<"Subtarget->hasMips2()">,
                       AssemblerPredicate<(all_of FeatureMips2)>;
 def HasMips3_32  :    Predicate<"Subtarget->hasMips3_32()">,
                       AssemblerPredicate<(all_of FeatureMips3_32)>;
+def NotMips3_32  :    Predicate<"!Subtarget->hasMips3_32()">,
+                      AssemblerPredicate<(all_of (not FeatureMips3_32))>;
 def HasMips3_32r2 :   Predicate<"Subtarget->hasMips3_32r2()">,
                       AssemblerPredicate<(all_of FeatureMips3_32r2)>;
 def HasMips3     :    Predicate<"Subtarget->hasMips3()">,
@@ -392,6 +394,12 @@ class ISA_MICROMIPS32_NOT_MIPS32R6 {
   list<Predicate> EncodingPredicates = [InMicroMips];
 }
 class ASE_EVA { list<Predicate> ASEPredicate = [HasEVA]; }
+
+// MIPS I and II only: removed in MIPS III and MIPS32.
+class ISA_MIPS1_NOT_3_32 {
+  list<Predicate> InsnPredicates = [NotMips3_32];
+  list<Predicate> EncodingPredicates = [HasStdEnc];
+}
 
 // The portions of MIPS-III that were also added to MIPS32
 class INSN_MIPS3_32 {
@@ -2222,6 +2230,11 @@ let AdditionalPredicates = [NotInMicroMips] in {
               ISA_MIPS32_NOT_32R6_64R6;
 
   def ERET : MMRel, ER_FT<"eret", II_ERET>, ER_FM<0x18, 0x0>, INSN_MIPS3_32;
+  // Restore From Exception: pops the SR interrupt/mode stack. eret took its
+  // place in MIPS III and MIPS32. Its encoding is tlbgp's in MIPS32r5, so it
+  // decodes from a table of its own.
+  let DecoderNamespace = "Mips1_2_" in
+  def RFE : ER_FT<"rfe", II_RFE>, ER_FM<0x10, 0x0>, ISA_MIPS1_NOT_3_32;
   def ERETNC : MMRel, ER_FT<"eretnc", II_ERETNC>, ER_FM<0x18, 0x1>,
                ISA_MIPS32R5;
   def DERET : MMRel, ER_FT<"deret", II_DERET>, ER_FM<0x1f, 0x0>, ISA_MIPS32;

@@ -7,10 +7,11 @@
 # llvm-objdump -d -z. See load-delay-gas-parity.s for why -O1.
 #
 # Left out: cfc2, ctc2 and `cop2 imm25`, which cop2-gas-parity.s covers, and
-# rfe (MIC-18).
+# rfe, which cop0-hazards.s covers.
 #
 # Only mips1: r3000a also keeps the GTE's write latency, which needs more nops
-# than gas gives after mtc2, ctc2 and lwc2 (gte-write-latency.s, MIC-44).
+# than gas gives after mtc2, ctc2 and lwc2 (gte-write-latency.s, MIC-44), and
+# the COP2 enable delay after an SR write (cop0-hazards.s, MIC-18).
 #
 # RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=mips1 -filetype=obj \
 # RUN:   | llvm-objdump -d -z - | FileCheck %s

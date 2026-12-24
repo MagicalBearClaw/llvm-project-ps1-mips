@@ -151,6 +151,7 @@ def II_JRADDIUSP        : InstrItinClass;
 def II_JRC              : InstrItinClass;
 def II_ReturnPseudo     : InstrItinClass; // Return pseudo.
 def II_ERET             : InstrItinClass;
+def II_RFE              : InstrItinClass;
 def II_DERET            : InstrItinClass;
 def II_ERETNC           : InstrItinClass;
 def II_EHB              : InstrItinClass;
