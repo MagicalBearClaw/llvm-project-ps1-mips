@@ -264,6 +264,11 @@ MipsSubtarget::getAntiDepBreakMode() const {
   return IsR3000A ? ANTIDEP_CRITICAL : ANTIDEP_NONE;
 }
 
+// The R3000A pays a NOP for every load whose slot the scheduler cannot fill.
+// Alias analysis lets loads move above stores they cannot touch, such as a
+// struct field above a store through a variable array index (MIC-48).
+bool MipsSubtarget::useAA() const { return IsR3000A; }
+
 MipsSubtarget &
 MipsSubtarget::initializeSubtargetDependencies(StringRef CPU, StringRef FS,
                                                const TargetMachine &TM) {
