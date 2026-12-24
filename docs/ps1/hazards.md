@@ -30,9 +30,9 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H3 | lwl/lwr pair | suboptimal | correct (MIC-19) | MIC-55 |
 | H4 | HI/LO (mflo/mfhi then mult/div/mthi/mtlo) | correct (MIC-140) | correct (MIC-20) | none |
 | H5 | GTE: mfc2/cfc2 delay, mtc2/ctc2/lwc2 write latency, delay slots | correct on r3000a (MIC-16, MIC-42, MIC-44) | correct on r3000a (MIC-44); as gas on mips1 | MIC-40 (hardware) |
-| H6 | COP0 read delay (mfc0) | correct (MIC-16) | correct (MIC-19) | MIC-18 |
-| H7 | COP0 write latency (SR, COP2 enable): pad 2 | n/a | pads 1, as gas (MIC-20) | MIC-18 |
-| H8 | `rfe` | n/a | **wrong** (missing) | MIC-18 |
+| H6 | COP0 read delay (mfc0) | correct (MIC-16) | correct (MIC-19) | none |
+| H7 | COP0 write latency (SR, COP2 enable): pad 2 | n/a (inline asm only) | correct on r3000a (MIC-18); as gas on mips1 | MIC-40 (hardware) |
+| H8 | `rfe` | n/a | correct (MIC-18) | none |
 | H9 | Branch delay slots, `.set noreorder`, inline asm boundary | correct (MIC-21) | correct (MIC-21) | none |
 | H10 | Interrupt during a load delay | correct | correct | none |
 | H11 | Unaligned access | correct | correct | none |
@@ -299,8 +299,7 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 * Tests: [cop-read-inline-asm.ll](../../llvm/test/CodeGen/Mips/ps1/cop-read-inline-asm.ll),
   [cop-read-delay.mir](../../llvm/test/CodeGen/Mips/ps1/cop-read-delay.mir),
   [cop-read-delay-slot.mir](../../llvm/test/CodeGen/Mips/ps1/cop-read-delay-slot.mir),
-  [cop0-hazards.s](../../llvm/test/MC/Mips/ps1/cop0-hazards.s)
-  (XFAIL, MIC-18).
+  [cop0-hazards.s](../../llvm/test/MC/Mips/ps1/cop0-hazards.s).
 
 ## H7. COP0 write latency
 
@@ -321,14 +320,19 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   The retail BIOS shell and OpenBIOS both leave COP2 enabled before user code
   runs.
 * **LLVM IAS: pads one `nop`, as gas (MIC-20).** After any `mtc0`, before the
-  next COP0 or COP2 instruction (H5). MIC-18 raises it to two after
-  `mtc0 $x, $12` before a COP2 instruction.
+  next COP0 or COP2 instruction (H5).
 * **Decision (MIC-18): pad two instructions** between `mtc0 $x, $12` and the
   next COP2 instruction in reorder mode. Compiled code runs from cached RAM,
   where two cycles means two instructions. PCSX-Redux does not emulate this
   delay, so MIC-40 (real hardware) confirms the count.
-* Tests: [cop0-hazards.s](../../llvm/test/MC/Mips/ps1/cop0-hazards.s) (XFAIL,
-  MIC-18).
+* **LLVM IAS: correct on r3000a (MIC-18).** On CPUs with the GTE, two
+  instructions between `mtc0 $x, $12` and any COP2 instruction, `lwc2` and
+  `swc2` included. Writes to other COP0 registers keep the gas rule, and plain
+  mips1 keeps gas's single `nop`. Codegen writes no COP0 register on MIPS I
+  (the `interrupt` attribute needs MIPS32r2), so the rule applies to
+  assembler input and inline asm.
+* Tests: [cop0-hazards.s](../../llvm/test/MC/Mips/ps1/cop0-hazards.s),
+  [inline-asm-cop0.ll](../../llvm/test/CodeGen/Mips/ps1/inline-asm-cop0.ll).
 
 ## H8. `rfe`
 
@@ -336,9 +340,13 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   (bits 2-3 to 0-1, 4-5 to 2-3) and does not jump. The handler returns with
   `jr $k0` and puts `rfe` in its delay slot ([psx-spx, RFE][spx-cpu]).
 * **gas.** Assembles `rfe` for `-march=mips1`.
-* **LLVM IAS: wrong.** "unknown instruction".
-* Tests: [cop0-hazards.s](../../llvm/test/MC/Mips/ps1/cop0-hazards.s) (XFAIL,
-  MIC-18).
+* **LLVM IAS: correct (MIC-18).** Assembled and disassembled on MIPS I and II,
+  and rejected on MIPS III, MIPS32 and later, which replaced it with `eret`.
+  MIPS32r5 reuses the encoding for `tlbgp`. Like gas, nothing is padded
+  before `rfe`. llvm-objdump needs `--mcpu=mips1` to decode it in a MIPS I
+  object (MIC-168).
+* Tests: [cop0-hazards.s](../../llvm/test/MC/Mips/ps1/cop0-hazards.s),
+  [rfe-invalid.s](../../llvm/test/MC/Mips/ps1/rfe-invalid.s).
 
 ## H9. Branch delay slots, `.set noreorder` and the inline asm boundary
 

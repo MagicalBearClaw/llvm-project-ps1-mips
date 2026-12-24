@@ -45,7 +45,8 @@ class MipsELFStreamer : public MCELFStreamer {
   //  * mflo/mfhi: the next two must not write LO/HI;
   //  * mtc0/mtc2: the next must not be a coprocessor instruction.
   // On CPUs with the GTE it also keeps the GTE's own write latency, which is
-  // longer than gas allows for (MipsGTEHazards.h), so it keeps three.
+  // longer than gas allows for (MipsGTEHazards.h), so it keeps three, and
+  // keeps two instructions between an SR write and any COP2 instruction.
   //
   // Code in `.set noreorder`, and all codegen output, is never changed: a
   // hazard between two noreorder instructions is the programmer's. A hazard
@@ -57,7 +58,8 @@ public:
   struct HazardSource {
     enum KindTy { None, Load, ReadHiLo, CopWrite } Kind = None;
     // Load: the GPR loaded, or none for lwc2, which gas checks against no
-    // instruction. ReadHiLo: Mips::HI0 or Mips::LO0.
+    // instruction. ReadHiLo: Mips::HI0 or Mips::LO0. CopWrite: the COP0
+    // register mtc0 writes, or none for mtc2 and ctc2.
     MCRegister Reg;
   };
 

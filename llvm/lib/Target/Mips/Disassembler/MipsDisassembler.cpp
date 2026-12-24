@@ -2081,6 +2081,15 @@ DecodeStatus MipsDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
       return Result;
   }
 
+  // rfe, whose encoding MIPS32r5 gave to tlbgp.
+  if (!hasMips32() && !hasMips3()) {
+    LLVM_DEBUG(dbgs() << "Trying Mips1_2_ table (32-bit opcodes):\n");
+    Result = decodeInstruction(DecoderTableMips1_2_32, Instr, Insn, Address,
+                               this, STI);
+    if (Result != MCDisassembler::Fail)
+      return Result;
+  }
+
   if (hasMips32r6() && isGP64()) {
     LLVM_DEBUG(
         dbgs() << "Trying Mips32r6_64r6 (GPR64) table (32-bit opcodes):\n");

@@ -142,7 +142,7 @@ def : InstRW<[R3000AWriteALU], (instrs SB, SH, SW, SWL, SWR)>;
 
 // mfc0 has a load delay.
 def : InstRW<[R3000AWriteLoad], (instrs MFC0)>;
-def : InstRW<[R3000AWriteALU], (instrs MTC0)>;
+def : InstRW<[R3000AWriteALU], (instrs MTC0, RFE)>;
 
 // GTE (COP2)
 // ==========
