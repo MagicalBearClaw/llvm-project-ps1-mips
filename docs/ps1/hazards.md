@@ -293,9 +293,11 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   `mfc0 $1, $12` followed directly by `addiu $1, $1, 1`.
 * **LLVM IAS: correct (MIC-19).** One `nop` after `mfc0` in reorder mode when
   the next instruction reads the register, as gas.
-* Side note: LLVM picks `$at` for the `=r` asm output and warns "used $at
-  without .set noat". GCC picks `$2`. A macro in the asm text that expands
-  through `$at` would corrupt the operand. MIC-132 fixes it.
+* Side note: LLVM 22.1.8 could pick `$at` for an `r` asm operand and warn
+  "used $at without .set noat", and a macro in the asm text that expands
+  through `$at` corrupted the operand. Like GCC, `r`, `d` and `y` operands
+  never get `$at` now (MIC-132,
+  [inline-asm-no-at.ll](../../llvm/test/CodeGen/Mips/inline-asm-no-at.ll)).
 * Tests: [cop-read-inline-asm.ll](../../llvm/test/CodeGen/Mips/ps1/cop-read-inline-asm.ll),
   [cop-read-delay.mir](../../llvm/test/CodeGen/Mips/ps1/cop-read-delay.mir),
   [cop-read-delay-slot.mir](../../llvm/test/CodeGen/Mips/ps1/cop-read-delay-slot.mir),

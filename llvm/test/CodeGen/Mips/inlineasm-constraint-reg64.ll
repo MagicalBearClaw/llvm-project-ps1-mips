@@ -10,14 +10,14 @@
 define i32 @main() nounwind {
 ; CHECK-LABEL: main:
 ; CHECK:       # %bb.0: # %entry
-; CHECK-NEXT:    daddiu $1, $zero, 7
+; CHECK-NEXT:    daddiu $2, $zero, 7
 ; CHECK-NEXT:    #APP
 ; CHECK-NEXT:    .set push
 ; CHECK-NEXT:    .set at
 ; CHECK-NEXT:    .set macro
 ; CHECK-NEXT:    .set reorder
 ; CHECK-EMPTY:
-; CHECK-NEXT:    addiu $1, $1, 3
+; CHECK-NEXT:    addiu $2, $2, 3
 ; CHECK-EMPTY:
 ; CHECK-NEXT:    .set pop
 ; CHECK-NEXT:    #NO_APP
