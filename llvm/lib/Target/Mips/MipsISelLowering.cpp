@@ -4357,21 +4357,23 @@ MipsTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
     case 'd': // Address register. Same as 'r' unless generating MIPS16 code.
     case 'y': // Same as 'r'. Exists for compatibility.
     case 'r':
+      // Never $at: a macro in the asm text may expand through it and clobber
+      // the operand. GCC does not allocate it either.
       if ((VT == MVT::i32 || VT == MVT::i16 || VT == MVT::i8 ||
            VT == MVT::i1) ||
           (VT == MVT::f32 && Subtarget.useSoftFloat())) {
         if (Subtarget.inMips16Mode())
           return std::make_pair(0U, &Mips::CPU16RegsRegClass);
-        return std::make_pair(0U, &Mips::GPR32RegClass);
+        return std::make_pair(0U, &Mips::GPR32NOATRegClass);
       }
       if ((VT == MVT::i64 || (VT == MVT::f64 && Subtarget.useSoftFloat()) ||
            (VT == MVT::f64 && Subtarget.isSingleFloat())) &&
           !Subtarget.isGP64bit())
-        return std::make_pair(0U, &Mips::GPR32RegClass);
+        return std::make_pair(0U, &Mips::GPR32NOATRegClass);
       if ((VT == MVT::i64 || (VT == MVT::f64 && Subtarget.useSoftFloat()) ||
            (VT == MVT::f64 && Subtarget.isSingleFloat())) &&
           Subtarget.isGP64bit())
-        return std::make_pair(0U, &Mips::GPR64RegClass);
+        return std::make_pair(0U, &Mips::GPR64NOATRegClass);
       // This will generate an error message
       return std::make_pair(0U, nullptr);
     case 'f': // FPU or MSA register

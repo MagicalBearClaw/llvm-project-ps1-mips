@@ -297,6 +297,11 @@ class GPR32Class<list<ValueType> regTypes> :
 
 def GPR32 : GPR32Class<[i32]>;
 
+// What inline asm "r", "d" and "y" operands are allocated from: GPR32 or GPR64
+// without $at, which assembler macros in the asm text may clobber. GCC never
+// allocates it either.
+def GPR32NOAT : RegisterClass<"Mips", [i32], 32, (sub GPR32, AT)>;
+
 def GPR32ZERO : RegisterClass<"Mips", [i32], 32, (add
   // Reserved
   ZERO)>;
@@ -364,6 +369,8 @@ def GPR64 : RegisterClass<"Mips", [i64], 64, (add
   T8_64, T9_64,
   // Reserved
   K0_64, K1_64, GP_64, SP_64, FP_64, RA_64)>;
+
+def GPR64NOAT : RegisterClass<"Mips", [i64], 64, (sub GPR64, AT_64)>;
 
 def CPU16Regs : RegisterClass<"Mips", [i32], 32, (add
   // Return Values and Arguments
