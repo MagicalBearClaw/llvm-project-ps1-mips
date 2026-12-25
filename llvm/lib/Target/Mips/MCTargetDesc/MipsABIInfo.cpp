@@ -24,6 +24,11 @@ cl::opt<bool>
     NoZeroDivCheck("mno-check-zero-division", cl::Hidden,
                    cl::desc("MIPS: Don't trap on integer division by zero."),
                    cl::init(false));
+cl::opt<bool> PsyqDivCheck(
+    "mpsyq-div-check", cl::Hidden,
+    cl::desc("MIPS: Like Psy-Q's ASPSX, also trap signed 32-bit INT_MIN / -1 "
+             "with break 6."),
+    cl::init(false));
 
 namespace {
 static const MCPhysReg O32IntRegs[4] = {Mips::A0, Mips::A1, Mips::A2, Mips::A3};

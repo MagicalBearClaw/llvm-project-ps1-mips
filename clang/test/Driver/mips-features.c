@@ -312,6 +312,26 @@
 // RUN:   | FileCheck --check-prefix=CHECK-NOZERODIV %s
 // CHECK-NOZERODIV: "-mllvm" "-mno-check-zero-division"
 //
+// -mpsyq-div-check (off by default; last flag wins)
+// RUN: %clang --target=mipsel-sony-psx -### -c %s -mpsyq-div-check 2>&1 \
+// RUN:   | FileCheck --check-prefix=CHECK-PSYQDIV %s
+// RUN: %clang --target=mipsel-sony-psx -### -c %s \
+// RUN:     -mpsyq-div-check -mno-psyq-div-check 2>&1 \
+// RUN:   | FileCheck --check-prefix=CHECK-NOPSYQDIV %s
+// RUN: %clang --target=mipsel-sony-psx -### -c %s 2>&1 \
+// RUN:   | FileCheck --check-prefix=CHECK-NOPSYQDIV %s
+// CHECK-PSYQDIV: "-mllvm" "-mpsyq-div-check"
+// CHECK-NOPSYQDIV-NOT: "-mpsyq-div-check"
+//
+// Both divide-check flags also reach the integrated assembler, whose
+// div/rem macros honour them.
+// RUN: %clang --target=mipsel-sony-psx -### -c -x assembler %s \
+// RUN:     -mpsyq-div-check -mno-check-zero-division 2>&1 \
+// RUN:   | FileCheck --check-prefix=CHECK-AS-DIV %s
+// CHECK-AS-DIV-NOT: argument unused
+// CHECK-AS-DIV: "-cc1as"
+// CHECK-AS-DIV-SAME: "-mllvm" "-mno-check-zero-division" "-mllvm" "-mpsyq-div-check"
+//
 // -G
 // RUN: %clang --target=mips-linux-gnu -### -c %s \
 // RUN:     -G 16 2>&1 \

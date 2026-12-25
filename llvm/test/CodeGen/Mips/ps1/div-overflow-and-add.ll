@@ -1,7 +1,7 @@
 ; Arithmetic results the hardware defines without trapping:
 ; * div INT_MIN / -1 gives LO=0x80000000, HI=0 and no exception (psx-spx "CPU
 ;   Multiply/Divide Opcodes"). GCC 16 adds no check; ASPSX added `break 6`,
-;   which is opt-in here (MIC-61).
+;   which is opt-in here with -mpsyq-div-check (div-psyq-check.ll).
 ; * Wrapping adds use addu/addiu, never the trapping add/addi.
 ; See docs/ps1/hazards.md, H13.
 ;

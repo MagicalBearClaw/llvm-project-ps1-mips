@@ -36,8 +36,8 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H9 | Branch delay slots, `.set noreorder`, inline asm boundary | correct (MIC-21) | correct (MIC-21) | none |
 | H10 | Interrupt during a load delay | correct | correct | none |
 | H11 | Unaligned access | correct | correct | none |
-| H12 | Divide by zero | correct (MIC-11) | n/a | MIC-22 |
-| H13 | Divide overflow, add overflow | correct | n/a | none (opt-in MIC-61) |
+| H12 | Divide by zero | correct (MIC-11) | n/a | none |
+| H13 | Divide overflow, add overflow | correct | n/a | none (opt-in `-mpsyq-div-check`, MIC-22) |
 | H14 | MMIO store width | correct | n/a | MIC-24 (upper bits) |
 | H15 | DMA buffer ordering (plain stores before the MMIO start) | correct (with a barrier) | n/a | none (MIC-12 tests) |
 | H16 | Instruction cache after loading code | correct (runtime, MIC-30) | n/a | none |
@@ -429,20 +429,35 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 * **LLVM: correct since MIC-11** (backport of llvm/llvm-project#201133). It
   emits GCC's sequence. LLVM 22.1.8 emitted `div $zero,$4,$5; teq
   $5,$zero,7`, which the CPU cannot execute; `llvm-mc` rejects `teq` on mips1,
-  but codegen encoded it straight into objects. The opt-in ASPSX `break 6`
-  overflow check is MIC-22.
+  but codegen encoded it straight into objects. `-mno-check-zero-division`
+  removes the check from both codegen and the assembler's `div`/`rem` macros;
+  clang now also passes it to the integrated assembler for `.s` files.
 * Tests: [div-zero-check.ll](../../llvm/test/CodeGen/Mips/ps1/div-zero-check.ll),
-  [div-no-trap-mips1.ll](../../llvm/test/CodeGen/Mips/ps1/div-no-trap-mips1.ll).
+  [div-no-trap-mips1.ll](../../llvm/test/CodeGen/Mips/ps1/div-no-trap-mips1.ll),
+  [div-macro-reorder.s](../../llvm/test/MC/Mips/ps1/div-macro-reorder.s);
+  harness `hazard/div-checks` and `hazard/div-checks-off` (run results, with
+  and without the check, against GCC on PCSX-Redux).
 
 ## H13. Divide overflow and add overflow
 
 * **Hardware.** `div 0x80000000, -1` gives LO=0x80000000, HI=0, and no
   exception. `add`/`addi`/`sub` trap on signed overflow; the `u` forms do not.
 * **GCC 16.** No overflow check on `div`. Uses `addu`/`addiu`.
-* **ASPSX.** Adds an INT_MIN/-1 check ending in `break 6`. This is opt-in here
-  (MIC-61, `-mpsyq-compat`).
-* **LLVM: correct.** No overflow check; `add nsw` becomes `addu`/`addiu`.
-* Tests: [div-overflow-and-add.ll](../../llvm/test/CodeGen/Mips/ps1/div-overflow-and-add.ll).
+* **ASPSX.** Adds an INT_MIN/-1 check ending in `break 6` to signed `div`/`rem`
+  (maspsx `--expand-div`): `addiu $at,$0,-1; bne $rt,$at,2f; lui $at,0x8000`
+  (delay slot)`; bne $rs,$at,2f; nop; break 6; 2: mflo`. ASPSX 2.05 to 2.09
+  used `tge` instead, which the R3000A cannot execute.
+* **LLVM: correct.** No overflow check by default, as GCC; `add nsw` becomes
+  `addu`/`addiu`. `-mpsyq-div-check` (clang flag and LLVM option, MIC-22) adds
+  the ASPSX check to signed 32-bit divides, in codegen and in the assembler's
+  `div`/`rem` macros (exactly maspsx's sequence). In codegen the divide stays
+  in the `bnez` delay slot and the check runs while the divider is busy, so
+  only code size grows. The check is MIPS I code and works on every
+  non-microMIPS ISA.
+* Tests: [div-overflow-and-add.ll](../../llvm/test/CodeGen/Mips/ps1/div-overflow-and-add.ll),
+  [div-psyq-check.ll](../../llvm/test/CodeGen/Mips/ps1/div-psyq-check.ll),
+  [div-macro-psyq.s](../../llvm/test/MC/Mips/ps1/div-macro-psyq.s); harness
+  `hazard/div-checks-psyq` (clang only).
 
 ## H14. MMIO store width
 

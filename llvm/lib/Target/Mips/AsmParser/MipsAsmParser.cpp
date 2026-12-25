@@ -69,6 +69,7 @@ class MCInstrInfo;
 
 extern cl::opt<bool> EmitJalrReloc;
 extern cl::opt<bool> NoZeroDivCheck;
+extern cl::opt<bool> PsyqDivCheck;
 
 namespace {
 
@@ -4309,6 +4310,24 @@ bool MipsAsmParser::expandDivRem(MCInst &Inst, SMLoc IDLoc, MCStreamer &Out,
 
     if (!UseTraps)
       TOut.getStreamer().emitLabel(BrTarget);
+  }
+
+  // -mpsyq-div-check: trap INT_MIN / -1 with break 6, exactly as Psy-Q's
+  // ASPSX expands the signed 32-bit macros.
+  if (PsyqDivCheck && Signed && !IsMips64) {
+    MCRegister ATReg = getATReg(IDLoc);
+    if (!ATReg)
+      return true;
+    MCSymbol *OkTarget = Context.createTempSymbol();
+    MCOperand OkOp =
+        MCOperand::createExpr(MCSymbolRefExpr::create(OkTarget, Context));
+    TOut.emitRRI(Mips::ADDiu, ATReg, ZeroReg, -1, IDLoc, STI);
+    TOut.emitRRX(Mips::BNE, RtReg, ATReg, OkOp, IDLoc, STI);
+    TOut.emitRI(Mips::LUi, ATReg, 0x8000, IDLoc, STI); // Delay slot.
+    TOut.emitRRX(Mips::BNE, RsReg, ATReg, OkOp, IDLoc, STI);
+    TOut.emitNop(IDLoc, STI);
+    TOut.emitII(Mips::BREAK, 0x6, 0, IDLoc, STI);
+    TOut.getStreamer().emitLabel(OkTarget);
   }
 
   TOut.emitR(isDiv ? Mips::MFLO : Mips::MFHI, RdReg, IDLoc, STI);
