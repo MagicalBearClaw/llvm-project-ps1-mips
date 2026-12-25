@@ -35,10 +35,10 @@ ticket that fixes it. The fix removes the `XFAIL` line.
 | H8 | `rfe` | n/a | correct (MIC-18) | none |
 | H9 | Branch delay slots, `.set noreorder`, inline asm boundary | correct (MIC-21) | correct (MIC-21) | none |
 | H10 | Interrupt during a load delay | correct | correct | none |
-| H11 | Unaligned access | correct | correct | none |
+| H11 | Unaligned access | correct (locked, MIC-24) | correct | none |
 | H12 | Divide by zero | correct (MIC-11) | n/a | none |
 | H13 | Divide overflow, add overflow | correct | n/a | none (opt-in `-mpsyq-div-check`, MIC-22) |
-| H14 | MMIO store width | correct | n/a | MIC-24 (upper bits) |
+| H14 | MMIO access width | correct (locked, MIC-24) | n/a | none |
 | H15 | DMA buffer ordering (plain stores before the MMIO start) | correct (with a barrier) | n/a | none (MIC-12 tests) |
 | H16 | Instruction cache after loading code | correct (runtime, MIC-30) | n/a | none |
 | H17 | Atomics without LL/SC; traps | correct (MIC-23, runtime MIC-30) | n/a | none |
@@ -414,7 +414,10 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   (AdEL/AdES) and sets BadVaddr ([psx-spx, COP0 Exception Handling][spx-cpu]).
   `lwl/lwr/swl/swr` handle unaligned words.
 * **LLVM: correct.** `align 1` and `align 2` i32 accesses use
-  `lwl/lwr`/`swl/swr`; `align 1` i16 uses two `lbu`.
+  `lwl/lwr`/`swl/swr`; `align 1` i16 uses `lbu`/`lb` and two `sb`. Naturally
+  aligned accesses are never rewritten into these sequences, so a bad pointer
+  still raises the address error, as on hardware and with GCC. Same code as
+  GCC 16, including the `nop` between `lwl` and `lwr` (H3, MIC-55).
 * Tests: [unaligned-access.ll](../../llvm/test/CodeGen/Mips/ps1/unaligned-access.ll).
 
 ## H12. Divide by zero
@@ -459,16 +462,25 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   [div-macro-psyq.s](../../llvm/test/MC/Mips/ps1/div-macro-psyq.s); harness
   `hazard/div-checks-psyq` (clang only).
 
-## H14. MMIO store width
+## H14. MMIO access width
 
 * **Hardware.** Some IO ports only react to a specific width. For example, the
   PCSX-Redux exit port `0x1f802082` needs a 16-bit `sh`; `sb` does nothing.
   Also, "during an 8-bit or 16-bit store, all 32 bits of the GPR are placed on
   the bus", so some 32-bit IO registers see the whole register ([psx-spx,
   Load/Store Opcodes][spx-cpu]).
-* **LLVM: correct** for width: a volatile i16 store is one `sh`. MIC-24 checks
-  whether the upper GPR bits on narrow stores match GCC.
-* Tests: [mmio-store-width.ll](../../llvm/test/CodeGen/Mips/ps1/mmio-store-width.ll).
+* **GCC 16.** Narrows volatile loads: `*(volatile u32 *)r & 0xff` becomes one
+  `lbu`, which can miss a register that only decodes 32-bit reads. nugget
+  builds with `-fno-fuse-ops-with-volatile-access` to stop it.
+* **LLVM: correct.** A volatile access keeps the IR's width and count: an i32
+  load stays one `lw` when only 8 or 16 bits are used, a volatile
+  read-modify-write stays `lw`/`sw`, and neighbouring volatile accesses are
+  never merged or split. Non-volatile accesses are still narrowed and merged.
+  Upper bits on narrow stores match GCC 16: both store the C value's register
+  without masking it (C defines only the low bits). Code that needs the upper
+  bits clear for a 32-bit IO register must store a 32-bit value.
+* Tests: [mmio-store-width.ll](../../llvm/test/CodeGen/Mips/ps1/mmio-store-width.ll),
+  [volatile-width.ll](../../llvm/test/CodeGen/Mips/ps1/volatile-width.ll).
 
 ## H15. DMA buffer ordering
 
