@@ -1770,6 +1770,21 @@ void Clang::AddLoongArchTargetArgs(const ArgList &Args,
   }
 }
 
+// Divide checks, for both the compiler and the integrated assembler's
+// div/rem macros.
+static void addMipsDivCheckArgs(const ArgList &Args, ArgStringList &CmdArgs) {
+  if (!Args.hasFlag(options::OPT_mcheck_zero_division,
+                    options::OPT_mno_check_zero_division, true)) {
+    CmdArgs.push_back("-mllvm");
+    CmdArgs.push_back("-mno-check-zero-division");
+  }
+  if (Args.hasFlag(options::OPT_mpsyq_div_check,
+                   options::OPT_mno_psyq_div_check, false)) {
+    CmdArgs.push_back("-mllvm");
+    CmdArgs.push_back("-mpsyq-div-check");
+  }
+}
+
 void Clang::AddMIPSTargetArgs(const ArgList &Args,
                               ArgStringList &CmdArgs) const {
   const Driver &D = getToolChain().getDriver();
@@ -1802,13 +1817,7 @@ void Clang::AddMIPSTargetArgs(const ArgList &Args,
     }
   }
 
-  if (Arg *A = Args.getLastArg(options::OPT_mcheck_zero_division,
-                               options::OPT_mno_check_zero_division)) {
-    if (A->getOption().matches(options::OPT_mno_check_zero_division)) {
-      CmdArgs.push_back("-mllvm");
-      CmdArgs.push_back("-mno-check-zero-division");
-    }
-  }
+  addMipsDivCheckArgs(Args, CmdArgs);
 
   if (Args.getLastArg(options::OPT_mfix4300)) {
     CmdArgs.push_back("-mllvm");
@@ -8578,6 +8587,8 @@ void ClangAs::AddMIPSTargetArgs(const ArgList &Args,
 
   CmdArgs.push_back("-target-abi");
   CmdArgs.push_back(ABIName.data());
+
+  addMipsDivCheckArgs(Args, CmdArgs);
 }
 
 void ClangAs::AddX86TargetArgs(const ArgList &Args,

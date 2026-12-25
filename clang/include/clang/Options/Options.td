@@ -5909,6 +5909,12 @@ def mcheck_zero_division : Flag<["-"], "mcheck-zero-division">,
                            Group<m_mips_Features_Group>;
 def mno_check_zero_division : Flag<["-"], "mno-check-zero-division">,
                               Group<m_mips_Features_Group>;
+def mpsyq_div_check : Flag<["-"], "mpsyq-div-check">,
+                      Group<m_mips_Features_Group>,
+                      HelpText<"Also trap signed INT_MIN / -1 with break 6, "
+                               "as Psy-Q's ASPSX does (MIPS only)">;
+def mno_psyq_div_check : Flag<["-"], "mno-psyq-div-check">,
+                         Group<m_mips_Features_Group>;
 def mfix4300 : Flag<["-"], "mfix4300">, Group<m_mips_Features_Group>;
 def mcompact_branches_EQ : Joined<["-"], "mcompact-branches=">,
                            Group<m_mips_Features_Group>;

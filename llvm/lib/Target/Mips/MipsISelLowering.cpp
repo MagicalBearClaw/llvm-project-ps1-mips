@@ -85,6 +85,7 @@ STATISTIC(NumTailCalls, "Number of tail calls");
 
 extern cl::opt<bool> EmitJalrReloc;
 extern cl::opt<bool> NoZeroDivCheck;
+extern cl::opt<bool> PsyqDivCheck;
 
 static const MCPhysReg Mips64DPRegs[8] = {
   Mips::D12_64, Mips::D13_64, Mips::D14_64, Mips::D15_64,
@@ -1362,6 +1363,87 @@ insertDivByZeroTrap(MachineInstr &MI, MachineBasicBlock &MBB,
   return &MBB;
 }
 
+// -mpsyq-div-check: after the signed 32-bit divide MI (and its divide-by-zero
+// check, if any), trap INT_MIN / -1 with `break 6` the way Psy-Q's ASPSX does.
+// MBB is the block insertDivByZeroTrap returned.
+//
+//   MBB:    addiu $m1, $zero, -1
+//           bne   $divisor, $m1, OkMBB
+//   CmpMBB: lui   $min, 0x8000          (the filler moves it to the slot above)
+//           bne   $dividend, $min, OkMBB
+//   BrkMBB: break 6
+//   OkMBB:  the instructions after the check (mflo/mfhi)
+//
+// Only MIPS I branches are used, so this is valid on every non-microMIPS ISA.
+// The check runs while the divider is still busy (~36 cycles on the R3000A),
+// and mflo/mfhi wait for the divider, so it adds code but not time.
+static MachineBasicBlock *insertDivOverflowTrap(MachineInstr &MI,
+                                                MachineBasicBlock &MBB,
+                                                const TargetInstrInfo &TII) {
+  MachineFunction *MF = MBB.getParent();
+  MachineRegisterInfo &MRI = MF->getRegInfo();
+  const DebugLoc &DL = MI.getDebugLoc();
+  const BasicBlock *BB = MBB.getBasicBlock();
+  Register Dividend = MI.getOperand(1).getReg();
+  Register Divisor = MI.getOperand(2).getReg();
+
+  // The check goes right after MI and its teq, or at the top of the block
+  // after the bnez/break 7 diamond.
+  MachineBasicBlock::iterator Pos =
+      MI.getParent() == &MBB ? std::next(MI.getIterator()) : MBB.begin();
+  if (Pos != MBB.end() && Pos->getOpcode() == Mips::TEQ)
+    ++Pos;
+
+  MachineBasicBlock *CmpMBB = MF->CreateMachineBasicBlock(BB);
+  MachineBasicBlock *BrkMBB = MF->CreateMachineBasicBlock(BB);
+  MachineBasicBlock *OkMBB = MF->CreateMachineBasicBlock(BB);
+  MachineFunction::iterator It = std::next(MBB.getIterator());
+  MF->insert(It, CmpMBB);
+  MF->insert(It, BrkMBB);
+  MF->insert(It, OkMBB);
+
+  OkMBB->splice(OkMBB->begin(), &MBB, Pos, MBB.end());
+  OkMBB->transferSuccessorsAndUpdatePHIs(&MBB);
+
+  // Both registers are now read after MI.
+  MRI.clearKillFlags(Dividend);
+  MRI.clearKillFlags(Divisor);
+
+  Register MinusOne = MRI.createVirtualRegister(&Mips::GPR32RegClass);
+  BuildMI(&MBB, DL, TII.get(Mips::ADDiu), MinusOne)
+      .addReg(Mips::ZERO)
+      .addImm(-1);
+  // The implicit use of the divide result ties the divide to its check.
+  // Without it, MachineSink moves the divide into MBB (MBB post-dominates the
+  // divide but holds no use of its result), which starts the 36-cycle divide
+  // up to three instructions later. With it, the divide stays put and the
+  // delay slot filler puts it in the slot of the divide-by-zero bnez.
+  // MachineSink does not run at -O0, where the extra use would only make the
+  // fast register allocator reload HI/LO before the check.
+  MachineInstrBuilder Bne = BuildMI(&MBB, DL, TII.get(Mips::BNE))
+                                .addReg(Divisor)
+                                .addReg(MinusOne)
+                                .addMBB(OkMBB);
+  if (MF->getTarget().getOptLevel() != CodeGenOptLevel::None)
+    Bne.addReg(MI.getOperand(0).getReg(), RegState::Implicit);
+  MBB.addSuccessor(CmpMBB);
+  MBB.addSuccessor(OkMBB);
+
+  Register IntMin = MRI.createVirtualRegister(&Mips::GPR32RegClass);
+  BuildMI(CmpMBB, DL, TII.get(Mips::LUi), IntMin).addImm(0x8000);
+  BuildMI(CmpMBB, DL, TII.get(Mips::BNE))
+      .addReg(Dividend)
+      .addReg(IntMin)
+      .addMBB(OkMBB);
+  CmpMBB->addSuccessor(BrkMBB);
+  CmpMBB->addSuccessor(OkMBB);
+
+  BuildMI(BrkMBB, DL, TII.get(Mips::BREAK)).addImm(6).addImm(0);
+  BrkMBB->addSuccessor(OkMBB);
+
+  return OkMBB;
+}
+
 MachineBasicBlock *
 MipsTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
                                                 MachineBasicBlock *BB) const {
@@ -1477,10 +1559,19 @@ MipsTargetLowering::EmitInstrWithCustomInserter(MachineInstr &MI,
     return emitAtomicBinary(MI, BB);
 
   case Mips::PseudoSDIV:
-  case Mips::PseudoUDIV:
   case Mips::DIV:
+  case Mips::MOD: {
+    const DivByZeroTrapKind TrapKind = Subtarget.hasTraps()
+                                           ? DivByZeroTrapKind::Teq
+                                           : DivByZeroTrapKind::Break;
+    MachineBasicBlock *Cont = insertDivByZeroTrap(
+        MI, *BB, *Subtarget.getInstrInfo(), false, TrapKind);
+    if (PsyqDivCheck)
+      Cont = insertDivOverflowTrap(MI, *Cont, *Subtarget.getInstrInfo());
+    return Cont;
+  }
+  case Mips::PseudoUDIV:
   case Mips::DIVU:
-  case Mips::MOD:
   case Mips::MODU: {
     const DivByZeroTrapKind TrapKind = Subtarget.hasTraps()
                                            ? DivByZeroTrapKind::Teq
