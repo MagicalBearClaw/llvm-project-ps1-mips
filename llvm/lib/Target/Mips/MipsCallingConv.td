@@ -372,6 +372,12 @@ def CSR_N64 : CalleeSavedRegs<(add (sequence "D%u_64", 31, 24), RA_64, FP_64,
 def CSR_N64_SingleFloat : CalleeSavedRegs<(add(sequence "F%u", 31, 24), RA_64,
                               FP_64, GP_64, (sequence "S%u_64", 7, 0))>;
 
+// What a function still saves when IPRA lets it skip the other callee-saved
+// registers (TargetFrameLowering::isSafeForNoCSROpt): jal overwrites $ra, so
+// a function that makes a call must keep its own return address.
+def CSR_IPRA_32 : CalleeSavedRegs<(add RA)>;
+def CSR_IPRA_64 : CalleeSavedRegs<(add RA_64)>;
+
 def CSR_Mips16RetHelper :
   CalleeSavedRegs<(add V0, V1, FP,
                    (sequence "A%u", 3, 0), (sequence "S%u", 7, 0),
