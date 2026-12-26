@@ -529,6 +529,42 @@ template <class ELFT> void ELFFileBase::init(InputFile::Kind k) {
   elfSyms = reinterpret_cast<const void *>(eSyms.data());
   numSymbols = eSyms.size();
   stringTable = CHECK2(obj.getStringTableForSymtab(*symtabSec, sections), this);
+  if (k == ObjKind && emachine == EM_MIPS)
+    sortMipsIrixLocals<ELFT>(eSyms);
+}
+
+// BFD's IRIX-compatible MIPS vectors (elf32-bigmips, elf32-littlemips and
+// their 64-bit and n32 forms, used by mips*-elf and IRIX toolchains) sort
+// only section symbols before sh_info; _bfd_mips_elf_sym_is_global treats
+// every other symbol as global. STT_FILE and other local symbols, such as
+// static functions, follow sh_info, mixed with the global ones. GNU ld reads
+// each symbol's binding and accepts this. Make such a file look conforming:
+// point elfSyms at a copy with the local symbols first, and map the file's
+// symbol indices (relocations, SHT_GROUP, SHT_SYMTAB_SHNDX) to the copy.
+template <class ELFT>
+void ELFFileBase::sortMipsIrixLocals(typename ELFT::SymRange eSyms) {
+  using Elf_Sym = typename ELFT::Sym;
+  auto isLocal = [](const Elf_Sym &s) { return s.getBinding() == STB_LOCAL; };
+  if (std::none_of(eSyms.begin() + firstGlobal, eSyms.end(), isLocal))
+    return;
+
+  sortedSyms = std::make_unique<char[]>(sizeof(Elf_Sym) * eSyms.size());
+  auto *sorted = reinterpret_cast<Elf_Sym *>(sortedSyms.get());
+  symbolIndexMap.resize(eSyms.size());
+  uint32_t next = 0;
+  for (uint32_t i = 0, e = eSyms.size(); i != e; ++i)
+    if (i < firstGlobal || isLocal(eSyms[i])) {
+      symbolIndexMap[i] = next;
+      sorted[next++] = eSyms[i];
+    }
+  uint32_t oldFirstGlobal = firstGlobal;
+  firstGlobal = next;
+  for (uint32_t i = oldFirstGlobal, e = eSyms.size(); i != e; ++i)
+    if (!isLocal(eSyms[i])) {
+      symbolIndexMap[i] = next;
+      sorted[next++] = eSyms[i];
+    }
+  elfSyms = sorted;
 }
 
 template <class ELFT>
@@ -698,7 +734,7 @@ StringRef ObjFile<ELFT>::getShtGroupSignature(ArrayRef<Elf_Shdr> sections,
   typename ELFT::SymRange symbols = this->getELFSyms<ELFT>();
   if (sec.sh_info >= symbols.size())
     Fatal(ctx) << this << ": invalid symbol index";
-  const typename ELFT::Sym &sym = symbols[sec.sh_info];
+  const typename ELFT::Sym &sym = symbols[mapSymbolIndex(sec.sh_info)];
   return CHECK2(sym.getName(this->stringTable), this);
 }
 
@@ -831,8 +867,9 @@ void ObjFile<ELFT>::initializeSections(bool ignoreComdats,
     case SHT_GROUP: {
       if (!ctx.arg.relocatable)
         sections[i] = &InputSection::discarded;
-      StringRef signature =
-          cantFail(this->getELFSyms<ELFT>()[sec.sh_info].getName(stringTable));
+      StringRef signature = cantFail(
+          this->getELFSyms<ELFT>()[mapSymbolIndex(sec.sh_info)].getName(
+              stringTable));
       ArrayRef<Elf_Word> entries =
           cantFail(obj.template getSectionContentsAsArray<Elf_Word>(sec));
       if ((entries[0] & GRP_COMDAT) == 0 || ignoreComdats ||
@@ -843,6 +880,14 @@ void ObjFile<ELFT>::initializeSections(bool ignoreComdats,
     }
     case SHT_SYMTAB_SHNDX:
       shndxTable = CHECK2(obj.getSHNDXTable(sec, objSections), this);
+      if (!symbolIndexMap.empty()) {
+        // Reorder it like the symbol table (see sortMipsIrixLocals).
+        // getSHNDXTable checked that it has one entry per symbol.
+        Elf_Word *sorted = makeThreadLocalN<Elf_Word>(shndxTable.size());
+        for (size_t j = 0, e = shndxTable.size(); j != e; ++j)
+          sorted[symbolIndexMap[j]] = shndxTable[j];
+        shndxTable = ArrayRef(sorted, shndxTable.size());
+      }
       break;
     case SHT_SYMTAB:
     case SHT_STRTAB:
