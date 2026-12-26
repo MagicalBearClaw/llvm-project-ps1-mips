@@ -54,6 +54,9 @@ public:
 protected:
   std::unique_ptr<Symbol *[]> symbols;
   size_t numSymbols = 0;
+  // Empty, or the file's symbol index to the index in symbols, for an ELF
+  // file whose symbol table was reordered (ELFFileBase::sortMipsIrixLocals).
+  SmallVector<uint32_t, 0> symbolIndexMap;
   SmallVector<InputSectionBase *, 0> sections;
 
 public:
@@ -104,7 +107,16 @@ public:
     assert(fileKind == ObjKind);
     if (symbolIndex >= numSymbols)
       Fatal(ctx) << this << ": invalid symbol index";
-    return *this->symbols[symbolIndex];
+    return *this->symbols[mapSymbolIndex(symbolIndex)];
+  }
+
+  // Maps a symbol index from the file, such as a relocation's, to the index
+  // in symbols and getELFSyms(). They differ only for a MIPS object whose
+  // local symbols were moved before sh_info (see sortMipsIrixLocals).
+  uint32_t mapSymbolIndex(uint32_t symbolIndex) const {
+    if (LLVM_UNLIKELY(!symbolIndexMap.empty()))
+      return symbolIndexMap[symbolIndex];
+    return symbolIndex;
   }
 
   template <typename RelT> Symbol &getRelocTargetSym(const RelT &rel) const {
@@ -220,12 +232,18 @@ public:
 protected:
   // Initializes this class's member variables.
   template <typename ELFT> void init(InputFile::Kind k);
+  template <typename ELFT>
+  void sortMipsIrixLocals(typename ELFT::SymRange eSyms);
 
   StringRef stringTable;
   const void *elfShdrs = nullptr;
   const void *elfSyms = nullptr;
   uint32_t numELFShdrs = 0;
   uint32_t firstGlobal = 0;
+
+  // Set by sortMipsIrixLocals: the reordered copy of the symbol table that
+  // elfSyms points to.
+  std::unique_ptr<char[]> sortedSyms;
 
   // Below are ObjFile specific members.
 

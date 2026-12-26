@@ -1,0 +1,198 @@
+# REQUIRES: mips
+## BFD's IRIX-compatible MIPS ELF vectors (elf32-littlemips, elf32-bigmips,
+## used by mips*-elf toolchains such as the PlayStation GCC) count only the
+## section symbols in .symtab's sh_info. STT_FILE and the other local symbols,
+## such as static functions, follow it, mixed with the global ones. GNU ld
+## reads them as local; so does lld for EM_MIPS relocatable objects.
+
+# RUN: yaml2obj --docnum=1 %s -o %t1.o
+# RUN: yaml2obj --docnum=2 %s -o %t2.o
+# RUN: llvm-readelf -S -s %t1.o | FileCheck %s --check-prefix=INPUT
+
+## Symbol 2 (a.c) and 4 (h) are local but come after sh_info (2).
+# INPUT:      .symtab SYMTAB {{.*}} 10 {{[0-9]+}} 2 {{[0-9]+}}{{$}}
+# INPUT:      2: 00000000 0 FILE    LOCAL  DEFAULT ABS a.c
+# INPUT-NEXT: 3: 00000000 4 FUNC    GLOBAL DEFAULT   1 g1
+# INPUT-NEXT: 4: 00000004 4 FUNC    LOCAL  DEFAULT   1 h
+
+## Each file's h stays local to it: no duplicate symbol, and each .data
+## relocation resolves to its own file's h.
+# RUN: ld.lld %t1.o %t2.o -e g1 --section-start=.text=0x20000 -o %t.exe
+# RUN: llvm-readelf -s %t.exe | FileCheck %s --check-prefix=EXE
+# RUN: llvm-readelf -x .data %t.exe | FileCheck %s --check-prefix=DATA
+
+# EXE-DAG:  00020004 4 FUNC LOCAL  DEFAULT {{.*}} h
+# EXE-DAG:  0002000c 4 FUNC LOCAL  DEFAULT {{.*}} h
+# EXE-DAG:  00020000 4 FUNC GLOBAL DEFAULT {{.*}} g1
+# EXE-DAG:  00020008 4 FUNC GLOBAL DEFAULT {{.*}} g2
+
+## a.o's .data holds 0x20004, b.o's 0x2000c (little endian).
+# DATA: 04000200 0c000200
+
+## The same when b.o comes from an archive (the lazy path).
+# RUN: rm -f %t2.a && llvm-ar rcs %t2.a %t2.o
+# RUN: ld.lld %t1.o %t2.a -u g2 -e g1 --section-start=.text=0x20000 -o %t.lazy
+# RUN: llvm-readelf -x .data %t.lazy | FileCheck %s --check-prefix=DATA
+
+## A relocatable link writes a conforming table: locals first, sh_info
+## after the last local, relocations against the right h.
+# RUN: ld.lld -r %t1.o %t2.o -o %t.ro
+# RUN: llvm-readelf -S -s -r %t.ro | FileCheck %s --check-prefix=RELOC
+
+# RELOC:      .symtab SYMTAB {{.*}} 10 {{[0-9]+}} [[#%d,INFO:]] {{[0-9]+}}{{$}}
+# RELOC:      Relocation section '.rel.data'
+# RELOC-NEXT: Offset   Info    Type     Sym. Value Symbol's Name
+# RELOC-NEXT: 00000000 {{.*}} R_MIPS_32 00000004   h
+# RELOC-NEXT: 00000004 {{.*}} R_MIPS_32 0000000c   h
+# RELOC:      Symbol table '.symtab'
+# RELOC-NOT:  GLOBAL
+# RELOC:      [[#INFO-1]]: {{.*}} LOCAL
+# RELOC-NEXT: [[#INFO]]: {{.*}} GLOBAL
+
+## SHT_SYMTAB_SHNDX is indexed like the symbol table, so it is reordered too:
+## h (file index 4) is in .text (entry 4), g3 (file index 3) in .text.g3
+## (entry 3). Reading entry 3 for h would put it at 0x2000c.
+# RUN: yaml2obj --docnum=3 %s -o %t3.o
+# RUN: ld.lld %t3.o -e g3 --section-start=.text=0x20000 -o %t3.exe
+# RUN: llvm-readelf -s %t3.exe | FileCheck %s --check-prefix=SHNDX
+# SHNDX-DAG: 00020004 4 FUNC LOCAL  DEFAULT {{.*}} h
+# SHNDX-DAG: 00020008 4 FUNC GLOBAL DEFAULT {{.*}} g3
+
+## Other machines keep the error: see invalid/symtab-sh-info-dup.test.
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_MIPS
+  Flags:   [ EF_MIPS_ARCH_1 ]
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: "0800e00300000000"
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 4
+    Content: "00000000"
+  - Name:    .rel.data
+    Type:    SHT_REL
+    Link:    .symtab
+    Info:    .data
+    Relocations:
+      - Offset: 0
+        Symbol: h
+        Type:   R_MIPS_32
+  - Name:    .symtab
+    Type:    SHT_SYMTAB
+    Info:    2
+Symbols:
+  - Name:    .text
+    Type:    STT_SECTION
+    Section: .text
+  - Name:    a.c
+    Type:    STT_FILE
+    Index:   SHN_ABS
+  - Name:    g1
+    Type:    STT_FUNC
+    Section: .text
+    Binding: STB_GLOBAL
+    Size:    4
+  - Name:    h
+    Type:    STT_FUNC
+    Section: .text
+    Value:   4
+    Size:    4
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_MIPS
+  Flags:   [ EF_MIPS_ARCH_1 ]
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: "0800e00300000000"
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    AddressAlign: 4
+    Content: "00000000"
+  - Name:    .rel.data
+    Type:    SHT_REL
+    Link:    .symtab
+    Info:    .data
+    Relocations:
+      - Offset: 0
+        Symbol: h
+        Type:   R_MIPS_32
+  - Name:    .symtab
+    Type:    SHT_SYMTAB
+    Info:    2
+Symbols:
+  - Name:    .text
+    Type:    STT_SECTION
+    Section: .text
+  - Name:    b.c
+    Type:    STT_FILE
+    Index:   SHN_ABS
+  - Name:    g2
+    Type:    STT_FUNC
+    Section: .text
+    Binding: STB_GLOBAL
+    Size:    4
+  - Name:    h
+    Type:    STT_FUNC
+    Section: .text
+    Value:   4
+    Size:    4
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_REL
+  Machine: EM_MIPS
+  Flags:   [ EF_MIPS_ARCH_1 ]
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: "0800e00300000000"
+  - Name:    .text.g3
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    AddressAlign: 4
+    Content: "0800e00300000000"
+  - Name:    .symtab_shndx
+    Type:    SHT_SYMTAB_SHNDX
+    Link:    .symtab
+    Entries: [ 0, 0, 0, 2, 1 ]
+  - Name:    .symtab
+    Type:    SHT_SYMTAB
+    Info:    2
+Symbols:
+  - Name:    .text
+    Type:    STT_SECTION
+    Section: .text
+  - Name:    c.c
+    Type:    STT_FILE
+    Index:   SHN_ABS
+  - Name:    g3
+    Type:    STT_FUNC
+    Index:   SHN_XINDEX
+    Binding: STB_GLOBAL
+    Size:    4
+  - Name:    h
+    Type:    STT_FUNC
+    Index:   SHN_XINDEX
+    Value:   4
+    Size:    4

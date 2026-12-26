@@ -111,7 +111,8 @@ LLDDwarfObj<ELFT>::findAux(const InputSectionBase &sec, uint64_t pos,
   const ObjFile<ELFT> *file = sec.getFile<ELFT>();
   Ctx &ctx = sec.getCtx();
   uint32_t symIndex = rel.getSymbol(ctx.arg.isMips64EL);
-  const typename ELFT::Sym &sym = file->template getELFSyms<ELFT>()[symIndex];
+  const typename ELFT::Sym &sym =
+      file->template getELFSyms<ELFT>()[file->mapSymbolIndex(symIndex)];
   uint32_t secIndex = file->getSectionIndex(sym);
 
   // An undefined symbol may be a symbol defined in a discarded section. We
