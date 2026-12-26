@@ -118,6 +118,19 @@ MipsRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   return CSR_O32_SaveList;
 }
 
+/// The callee-saved registers a function saves when IPRA lets it skip the
+/// rest: $ra, which its own calls overwrite. An interrupt handler keeps its
+/// whole list: whatever it interrupted relies on it.
+const MCPhysReg *
+MipsRegisterInfo::getIPRACSRegs(const MachineFunction *MF) const {
+  if (MF->getFunction().hasFnAttribute("interrupt"))
+    return getCalleeSavedRegs(MF);
+  const MipsSubtarget &Subtarget = MF->getSubtarget<MipsSubtarget>();
+  if (Subtarget.isABI_N64() || Subtarget.isABI_N32())
+    return CSR_IPRA_64_SaveList;
+  return CSR_IPRA_32_SaveList;
+}
+
 const uint32_t *
 MipsRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID) const {
