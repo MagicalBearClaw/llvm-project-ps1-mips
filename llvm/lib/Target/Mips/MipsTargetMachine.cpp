@@ -16,6 +16,7 @@
 #include "Mips.h"
 #include "Mips16ISelDAGToDAG.h"
 #include "MipsMachineFunction.h"
+#include "MipsMachineScheduler.h"
 #include "MipsSEISelDAGToDAG.h"
 #include "MipsSubtarget.h"
 #include "MipsTargetObjectFile.h"
@@ -30,6 +31,7 @@
 #include "llvm/CodeGen/GlobalISel/Legalizer.h"
 #include "llvm/CodeGen/GlobalISel/RegBankSelect.h"
 #include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineScheduler.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Attributes.h"
@@ -225,6 +227,14 @@ public:
 };
 
 } // end anonymous namespace
+
+ScheduleDAGInstrs *
+MipsTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
+  ScheduleDAGMILive *DAG = createSchedLive(C);
+  if (!C->MF->getSubtarget<MipsSubtarget>().hasDSP())
+    DAG->addMutation(createMipsAccumulatorOrderMutation());
+  return DAG;
+}
 
 TargetPassConfig *MipsTargetMachine::createPassConfig(PassManagerBase &PM) {
   return new MipsPassConfig(*this, PM);
