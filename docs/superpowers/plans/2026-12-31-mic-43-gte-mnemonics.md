@@ -50,7 +50,7 @@
 - [ ] **Step 1: Write the failing tests**
 
 `gte-mnemonics.s`:
-- RUN A: `llvm-mc -triple=mipsel-unknown-none-elf -mcpu=r3000a -filetype=obj --defsym NAMED=1` and the same with `--defsym RAW=1`; `llvm-objdump -s -j .text` of each to files; `diff` them. NAMED writes each of the 17 field-less names, `dcpl`, `sqr 0`/`sqr 1`, all 4 `op` pairs, `gpf 0/1`, `gpl 0/1`, and all 128 `mvmva` combinations via nested `.irp sf,0,1` / `.irp mx,0,1,2,3` / `.irp v,...` / `.irp cv,...` / `.irp lm,0,1`. RAW writes the same sequence as `cop2 <word>`, the field ones as `cop2 base|(\sf<<19)|...`, the field-less ones from the spec table (dcpl → 0x0680029).
+- RUN A: `llvm-mc -triple=mipsel-unknown-none-elf -mcpu=r3000a -filetype=obj --defsym NAMED=1` and the same with `--defsym RAW=1`; `llvm-objdump -s -j .text` of each to files; `diff` them. NAMED writes each of the 17 field-less names, `dcpl`, `sqr 0`/`sqr 1`, all 4 `op` pairs, `gpf 0/1`, `gpl 0/1`, and all 256 `mvmva` combinations via nested `.irp sf,0,1` / `.irp mx,0,1,2,3` / `.irp v,...` / `.irp cv,...` / `.irp lm,0,1`. RAW writes the same sequence as `cop2 <word>`, the field ones as `cop2 base|(\sf<<19)|...`, the field-less ones from the spec table (dcpl → 0x0680029).
 - RUN B: `-show-encoding` FileCheck spot checks against nugget's literal words: `rtps` → `[0x01,0x00,0x18,0x4a]`, `ncct` → `0x118043f` bytes `[0x3f,0x04,0x18,0x4b]`, `mvmva 1, 0, 0, 0, 0` → `0x0480012` `[0x12,0x00,0x48,0x4a]`, `sqr 1` → `0x0a80428` `[0x28,0x04,0xa8,0x4a]`, `op 1, 0` → `0x178000c` `[0x0c,0x00,0x78,0x4b]`, `gpl 1` → `0x1a8003e` `[0x3e,0x00,0xa8,0x4b]`.
 - RUN C: expression operands: `.equ SHIFT, 1` then `mvmva SHIFT, 0, 1+0, 3, 0` encodes as `mvmva 1, 0, 1, 3, 0`.
 - RUN D (hazard): under `.set reorder`, `mtc2 $2, $0` then `rtps` produces the same `-show-encoding` sequence (same nops) as `mtc2 $2, $0` then `cop2 0x0180001`; check both with the same CHECK lines via two `--defsym` runs.
@@ -101,7 +101,7 @@ Expected: all pass (the printer is unchanged, so no existing output changes yet)
 - [ ] **Step 1: Write the failing tests**
 
 `gte-mnemonics.s` new RUNs:
-- Round trip: `llvm-mc -mcpu=r3000a --defsym RAW=1` (text output) `> %t.s`; `FileCheck --implicit-check-not=cop2` with `CHECK-COUNT-128: mvmva` and one check per field-less name and per sqr/op/gpf/gpl form; then `llvm-mc -filetype=obj %t.s` and diff its `objdump -s` against the RAW object from Task 1.
+- Round trip: `llvm-mc -mcpu=r3000a --defsym RAW=1` (text output) `> %t.s`; `FileCheck --implicit-check-not=cop2` with `CHECK-COUNT-256: mvmva` and one check per field-less name and per sqr/op/gpf/gpl form; then `llvm-mc -filetype=obj %t.s` and diff its `objdump -s` against the RAW object from Task 1.
 - Print form: `mvmva 1, 0, 0, 3, 0` prints `mvmva	1, 0, 0, 3, 0`; `dcpl` prints `dpcl`.
 
 `gte-mnemonics.txt` (disassembler):
