@@ -17,11 +17,62 @@
 # The hazard padding at the end is really there (not trivially equal).
 # RUN: llvm-objdump -d -z --no-show-raw-insn %t.named.o \
 # RUN:   | FileCheck %s --check-prefix=HAZARD
+# llvm-objdump names the commands given the CPU: the ELF flags only say MIPS I.
+# RUN: llvm-objdump -d -z --no-show-raw-insn --mcpu=r3000a %t.named.o \
+# RUN:   | FileCheck %s --check-prefix=OBJDUMP
+# OBJDUMP-LABEL: <hazard>:
+# OBJDUMP:         rtps
 # The psx triple's default CPU is r3000a.
 # RUN: llvm-mc %s -triple=mipsel-sony-psx -filetype=obj --defsym NAMED=1 \
 # RUN:   -o %t.psx.o
 # RUN: llvm-objcopy -O binary --only-section=.text %t.psx.o %t.psx.bin
 # RUN: diff %t.psx.bin %t.raw.bin
+#
+# The printer names every one of these words, and what it prints reassembles
+# to the same bytes.
+# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=r3000a --defsym RAW=1 \
+# RUN:   -o %t.printed.s
+# RUN: FileCheck %s --check-prefix=NAMES --implicit-check-not=cop2 \
+# RUN:   --input-file=%t.printed.s
+# RUN: llvm-mc %t.printed.s -triple=mipsel-unknown-none-elf -mcpu=r3000a \
+# RUN:   -filetype=obj -o %t.printed.o
+# RUN: llvm-objcopy -O binary --only-section=.text %t.printed.o %t.printed.bin
+# RUN: diff %t.printed.bin %t.raw.bin
+# NAMES:      rtps
+# NAMES-NEXT: rtpt
+# NAMES-NEXT: nclip
+# NAMES-NEXT: dpcs
+# NAMES-NEXT: intpl
+# NAMES-NEXT: ncds
+# NAMES-NEXT: cdp
+# NAMES-NEXT: ncdt
+# NAMES-NEXT: nccs
+# NAMES-NEXT: cc
+# NAMES-NEXT: ncs
+# NAMES-NEXT: nct
+# NAMES-NEXT: dpcl
+# NAMES-NEXT: dpcl
+# NAMES-NEXT: dpct
+# NAMES-NEXT: avsz3
+# NAMES-NEXT: avsz4
+# NAMES-NEXT: ncct
+# NAMES-NEXT: sqr 0
+# NAMES-NEXT: sqr 1
+# NAMES-NEXT: op 0, 0
+# NAMES-NEXT: op 0, 1
+# NAMES-NEXT: op 1, 0
+# NAMES-NEXT: op 1, 1
+# NAMES-NEXT: gpf 0
+# NAMES-NEXT: gpf 1
+# NAMES-NEXT: gpl 0
+# NAMES-NEXT: gpl 1
+# NAMES-NEXT: mvmva 0, 0, 0, 0, 0
+# NAMES-NEXT: mvmva 0, 0, 0, 0, 1
+# NAMES-NEXT: mvmva 0, 0, 0, 1, 0
+# NAMES-COUNT-252: mvmva
+# NAMES-NEXT: mvmva 1, 3, 3, 3, 1
+# NAMES:      mtc2
+# NAMES-NEXT: rtps
 #
 # Spot checks against nugget's literal words.
 # RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -mcpu=r3000a -show-encoding \
@@ -132,26 +183,26 @@ hazard: mtc2    $2, $0
 # HAZARD-NEXT:    mtc2 $2, $0, 0
 # HAZARD-NEXT:    nop
 # HAZARD-NEXT:    nop
-# HAZARD-NEXT:    {{cop2 0x180001|rtps}}
+# HAZARD-NEXT:    cop2 0x180001
 
 .ifdef SPOT
         .set    noreorder
-# SPOT: encoding: [0x01,0x00,0x18,0x4a]
+# SPOT: rtps # encoding: [0x01,0x00,0x18,0x4a]
         rtps
-# SPOT: encoding: [0x3f,0x04,0x18,0x4b]
+# SPOT: ncct # encoding: [0x3f,0x04,0x18,0x4b]
         ncct
-# SPOT: encoding: [0x29,0x00,0x68,0x4a]
+# SPOT: dpcl # encoding: [0x29,0x00,0x68,0x4a]
         dcpl
-# SPOT: encoding: [0x12,0x00,0x48,0x4a]
+# SPOT: mvmva 1, 0, 0, 0, 0 # encoding: [0x12,0x00,0x48,0x4a]
         mvmva   1, 0, 0, 0, 0
-# SPOT: encoding: [0x28,0x04,0xa8,0x4a]
+# SPOT: sqr 1 # encoding: [0x28,0x04,0xa8,0x4a]
         sqr     1
-# SPOT: encoding: [0x0c,0x00,0x78,0x4b]
+# SPOT: op 1, 0 # encoding: [0x0c,0x00,0x78,0x4b]
         op      1, 0
-# SPOT: encoding: [0x3e,0x00,0xa8,0x4b]
+# SPOT: gpl 1 # encoding: [0x3e,0x00,0xa8,0x4b]
         gpl     1
 # Operands are absolute expressions: this is mvmva 1, 0, 1, 3, 0.
         .equ    SHIFT, 1
-# SPOT: encoding: [0x12,0xe0,0x48,0x4a]
+# SPOT: mvmva 1, 0, 1, 3, 0 # encoding: [0x12,0xe0,0x48,0x4a]
         mvmva   SHIFT, 0, 1+0, (3), 0
 .endif

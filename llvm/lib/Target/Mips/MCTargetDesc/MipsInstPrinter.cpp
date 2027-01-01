@@ -12,6 +12,7 @@
 
 #include "MipsInstPrinter.h"
 #include "Mips.h"
+#include "MipsGTECommands.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
@@ -108,6 +109,25 @@ void MipsInstPrinter::printInst(const MCInst *MI, uint64_t Address,
     printSaveRestore(MI, STI, O);
     O << "\n";
     return;
+  case Mips::COP2_CO:
+    // A GTE command prints by name when its word is exactly the SDK word
+    // (MIC-43, MipsGTECommands.h).
+    if (STI.hasFeature(Mips::FeatureGTE)) {
+      SmallVector<unsigned, 5> Values;
+      if (const MipsGTE::Command *C =
+              MipsGTE::decode(MI->getOperand(0).getImm(), Values)) {
+        O << '\t' << C->Name;
+        if (!Values.empty()) {
+          O << '\t';
+          ListSeparator LS;
+          for (unsigned V : Values)
+            O << LS << V;
+        }
+        printAnnotation(O, Annot);
+        return;
+      }
+    }
+    break;
   }
 
   // Try to print any aliases first.
