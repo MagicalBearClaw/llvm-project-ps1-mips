@@ -283,6 +283,12 @@ bool MipsSubtarget::enableMachineScheduler() const { return IsR3000A; }
 // ILP order on the bench as a whole (MIC-50).
 bool MipsSubtarget::enableMachineSchedDefaultSched() const { return false; }
 
+// Enabling the machine scheduler would also make the register coalescer join
+// copies across blocks. On MIPS I that lengthens live ranges and adds copies
+// in branchy code (compiler-rt's __udivmoddi4: 400 -> 416 instructions), so
+// keep the coalescer as it was (MIC-50).
+bool MipsSubtarget::enableJoinGlobalCopies() const { return false; }
+
 MipsSubtarget &
 MipsSubtarget::initializeSubtargetDependencies(StringRef CPU, StringRef FS,
                                                const TargetMachine &TM) {
