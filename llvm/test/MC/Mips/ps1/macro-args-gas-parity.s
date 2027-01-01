@@ -38,11 +38,11 @@
     .set noreorder
 # PSX:      nop
 # PSX-NEXT: nop
-# PSX-NEXT: cop2 4841490 # encoding: [0x12,0xe0,0x49,0x4a]
+# PSX-NEXT: mvmva 1, 0, 3, 3, 0 # encoding: [0x12,0xe0,0x49,0x4a]
     nMVMVA(1, 0, 3, 3, 0)
-# PSX-NEXT: cop2 4743186 # encoding: [0x12,0x60,0x48,0x4a]
+# PSX-NEXT: mvmva 1, 0, 0, 3, 0 # encoding: [0x12,0x60,0x48,0x4a]
     MVMVA(1, 0, 0, 3, 0)
-# PSX-NEXT: cop2 4743186 # encoding: [0x12,0x60,0x48,0x4a]
+# PSX-NEXT: mvmva 1, 0, 0, 3, 0 # encoding: [0x12,0x60,0x48,0x4a]
     MVMVA 1, 0, 0, 3, 0
 
 # Elsewhere a parenthesised list stays one argument, spaces included, and

@@ -1,0 +1,25 @@
+# Named GTE commands (MIC-43): on r3000a a cop2 word prints by name only when
+# it is exactly the SDK word (MCTargetDesc/MipsGTECommands.h). Any other word,
+# even one the GTE runs the same way, prints as cop2 so the output reassembles
+# to the same bytes. Other CPUs print cop2. See docs/ps1/gte.md.
+# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -disassemble -mcpu=r3000a \
+# RUN:   | FileCheck %s --check-prefix=GTE
+# RUN: llvm-mc %s -triple=mipsel-unknown-none-elf -disassemble -mcpu=mips1 \
+# RUN:   | FileCheck %s --check-prefix=MIPS1
+
+0x01 0x00 0x18 0x4a # GTE: rtps
+                    # MIPS1: cop2 1572865
+0x12 0x60 0x48 0x4a # GTE: mvmva 1, 0, 0, 3, 0
+                    # MIPS1: cop2 4743186
+0x3f 0x04 0x18 0x4b # GTE: ncct
+                    # MIPS1: cop2 18351167
+# Near misses: rtps with sf=0, sqr 1 without its lm bit, rtps without Sony's
+# command number in bits 20-24, and no command at all.
+0x01 0x00 0x10 0x4a # GTE: cop2 1048577
+                    # MIPS1: cop2 1048577
+0x28 0x00 0xa8 0x4a # GTE: cop2 11010088
+                    # MIPS1: cop2 11010088
+0x01 0x00 0x08 0x4a # GTE: cop2 524289
+                    # MIPS1: cop2 524289
+0x00 0x00 0x00 0x4a # GTE: cop2 0
+                    # MIPS1: cop2 0
