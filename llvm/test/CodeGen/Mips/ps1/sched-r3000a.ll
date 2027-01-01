@@ -11,15 +11,15 @@
 define i32 @mflo_after_independent_work(i32 %a, i32 %b, i32 %c, i32 %d, ptr %p) {
 ; CHECK-LABEL: mflo_after_independent_work:
 ; CHECK:       mult $4, $5
-; CHECK-NEXT:  addiu $2, $6, 7
-; CHECK-NEXT:  xor $2, $2, $7
-; CHECK-NEXT:  sll $2, $2, 3
-; CHECK-NEXT:  lw $3, 16($sp)
-; CHECK-NEXT:  subu $2, $2, $6
-; CHECK-NEXT:  sw $2, 0($3)
-; CHECK-NEXT:  mflo $1
+; CHECK-NEXT:  addiu $3, $6, 7
+; CHECK-NEXT:  xor $3, $3, $7
+; CHECK-NEXT:  sll $3, $3, 3
+; CHECK-NEXT:  lw $1, 16($sp)
+; CHECK-NEXT:  subu $3, $3, $6
+; CHECK-NEXT:  sw $3, 0($1)
+; CHECK-NEXT:  mflo $2
 ; CHECK-NEXT:  jr $ra
-; CHECK-NEXT:  addu $2, $1, $2
+; CHECK-NEXT:  addu $2, $2, $3
   %m = mul i32 %a, %b
   %x = add i32 %c, 7
   %y = xor i32 %x, %d

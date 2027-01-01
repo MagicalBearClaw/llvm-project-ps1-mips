@@ -269,6 +269,12 @@ MipsSubtarget::getAntiDepBreakMode() const {
 // struct field above a store through a variable array index (MIC-48).
 bool MipsSubtarget::useAA() const { return IsR3000A; }
 
+// The R3000A runs the pre-RA machine scheduler too (MIC-50). With the MIC-47
+// latencies it puts independent work under mult/div and load delays before
+// registers are chosen, where register reuse no longer blocks it. Other CPUs
+// keep the LLVM default.
+bool MipsSubtarget::enableMachineScheduler() const { return IsR3000A; }
+
 MipsSubtarget &
 MipsSubtarget::initializeSubtargetDependencies(StringRef CPU, StringRef FS,
                                                const TargetMachine &TM) {
