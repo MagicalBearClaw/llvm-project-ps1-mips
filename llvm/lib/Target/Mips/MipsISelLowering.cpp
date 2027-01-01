@@ -4731,8 +4731,17 @@ void MipsTargetLowering::copyByValRegs(
     unsigned Offset = I * GPRSizeInBytes;
     SDValue StorePtr = DAG.getNode(ISD::ADD, DL, PtrTy, FIN,
                                    DAG.getConstant(Offset, DL, PtrTy));
+    // The last word can reach past the end of the IR argument (an 11-byte
+    // struct spills 12 bytes). Describing that store as an access to FuncArg
+    // would let alias analysis conclude it cannot touch the argument, as no
+    // valid access is larger than its object. Describe it by the frame slot,
+    // which is marked aliased, so every later load stays behind it.
+    MachinePointerInfo PtrInfo =
+        Offset + GPRSizeInBytes <= Flags.getByValSize()
+            ? MachinePointerInfo(FuncArg, Offset)
+            : MachinePointerInfo::getFixedStack(MF, FI, Offset);
     SDValue Store = DAG.getStore(Chain, DL, DAG.getRegister(VReg, RegTy),
-                                 StorePtr, MachinePointerInfo(FuncArg, Offset));
+                                 StorePtr, PtrInfo);
     OutChains.push_back(Store);
   }
 }
