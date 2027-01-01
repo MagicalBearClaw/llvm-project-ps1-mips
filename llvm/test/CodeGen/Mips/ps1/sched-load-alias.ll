@@ -14,9 +14,10 @@
 define i32 @tail(i32 %k, i32 %acc) {
 ; CHECK-LABEL: tail:
 ; CHECK:     lhu ${{[0-9]+}}, 14(
+; CHECK-NOT: nop
 ; CHECK:     sw ${{[0-9]+}}, 20(
 ; CHECK-NOT: nop
-; CHECK:     jr $ra
+; CHECK:     $func_end0:
 ;
 ; MIPS32-LABEL: tail:
 ; MIPS32:     sw ${{[0-9]+}}, 20(
