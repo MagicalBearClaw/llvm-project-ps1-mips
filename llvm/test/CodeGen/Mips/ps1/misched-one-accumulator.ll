@@ -8,6 +8,8 @@
 ;
 ; RUN: llc < %s -mtriple=mipsel-sony-psx -O2 -enable-misched | FileCheck %s
 ; RUN: llc < %s -mtriple=mipsel-sony-psx -O3 -enable-misched | FileCheck %s
+; RUN: llc < %s -mtriple=mipsel-sony-psx -O2 | FileCheck %s --check-prefixes=CHECK,DEFAULT
+; RUN: llc < %s -mtriple=mipsel-sony-psx -O3 | FileCheck %s --check-prefixes=CHECK,DEFAULT
 ; RUN: llc < %s -mtriple=mipsel -mcpu=mips32r2 -mattr=+dsp -O2 \
 ; RUN:   -enable-misched | FileCheck %s --check-prefix=DSP
 
@@ -44,3 +46,38 @@ define i32 @two_products(i32 %a, i32 %b, i32 %c, i32 %d) {
   ret i32 %r
 }
 
+
+; A signed-by-unsigned widening multiply is a multu plus a correcting mult.
+; Instruction selection keeps its ILP list scheduler on the R3000A, which reads
+; the multu's HI/LO before the correcting mult; the source-order selector that
+; the machine scheduler would otherwise bring in issues the mult first and
+; HI/LO is spilled (mult-div's fixed loop, MIC-50).
+define i32 @mixed_sign(ptr %p, i32 %scale) {
+; DEFAULT-LABEL: mixed_sign:
+; DEFAULT-NOT:   addiu $sp
+; DEFAULT-NOT:   mtlo
+; DEFAULT-NOT:   mthi
+; DEFAULT:       jr $ra
+entry:
+  %conv1 = zext nneg i32 %scale to i64
+  br label %for.body
+
+exit:
+  ret i32 %xor
+
+for.body:
+  %i = phi i32 [ 0, %entry ], [ %inc, %for.body ]
+  %acc = phi i32 [ 0, %entry ], [ %xor, %for.body ]
+  %arrayidx = getelementptr inbounds nuw i32, ptr %p, i32 %i
+  %0 = load i32, ptr %arrayidx, align 4
+  %conv = sext i32 %0 to i64
+  %mul = mul nsw i64 %conv, %conv1
+  %shr = lshr i64 %mul, 16
+  %conv2 = trunc i64 %shr to i32
+  %add = add i32 %acc, %conv2
+  %mul4 = mul i32 %0, 3
+  %xor = xor i32 %add, %mul4
+  %inc = add nuw nsw i32 %i, 1
+  %done = icmp eq i32 %inc, 128
+  br i1 %done, label %exit, label %for.body
+}
