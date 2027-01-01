@@ -60,11 +60,11 @@ asm volatile("mvmva %0, %1, %2, %3, %4" : : "i"(1), "i"(0), "i"(3), "i"(3), "i"(
 
 | Field | 0           | 1            | 2           | 3              |
 |-------|-------------|--------------|-------------|----------------|
-| sf    | no shift    | shift by 12  |             |                |
+| sf    | no shift    | shift by 12  | | |
 | mx    | rotation RT | light LLM    | colour LCM  | (buggy)        |
 | v     | V0          | V1           | V2          | IR             |
 | cv    | TR          | BK           | FC (buggy)  | none           |
-| lm    | no limit    | limit IR ≥ 0 |             |                |
+| lm    | saturate to -8000h..7FFFh | saturate to 0..7FFFh | | |
 
 mx=3 and cv=2 are accepted: they are valid words with documented (if buggy)
 hardware behaviour (psx-spx, GTE Coordinate Calculation Commands).
