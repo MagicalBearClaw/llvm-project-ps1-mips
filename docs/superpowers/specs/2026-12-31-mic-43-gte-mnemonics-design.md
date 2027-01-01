@@ -79,7 +79,7 @@ command its SDK name, so C, Zig and assembly can write `rtps` or
    reads the word. Rejected.
 3. **TableGen InstAliases onto `COP2_CO`.** Works for the field-less commands
    (aliases can match a constant), but not for positional numeric fields
-   without 128 aliases for mvmva alone, and a numeric literal in an alias
+   without 256 aliases for mvmva alone, and a numeric literal in an alias
    string doesn't match as a token. Rejected.
 
 ## Decided by the user

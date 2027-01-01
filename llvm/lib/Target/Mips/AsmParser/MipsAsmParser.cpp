@@ -9,6 +9,7 @@
 #include "MCTargetDesc/MipsABIFlagsSection.h"
 #include "MCTargetDesc/MipsABIInfo.h"
 #include "MCTargetDesc/MipsBaseInfo.h"
+#include "MCTargetDesc/MipsGTECommands.h"
 #include "MCTargetDesc/MipsMCAsmInfo.h"
 #include "MCTargetDesc/MipsMCTargetDesc.h"
 #include "MCTargetDesc/MipsTargetStreamer.h"
@@ -193,6 +194,9 @@ class MipsAsmParser : public MCTargetAsmParser {
 
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
+
+  bool parseGTECommand(const MipsGTE::Command &C, SMLoc NameLoc,
+                       OperandVector &Operands);
 
   bool ParseDirective(AsmToken DirectiveID) override;
 
@@ -6998,6 +7002,11 @@ bool MipsAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
   // We have reached first instruction, module directive are now forbidden.
   getTargetStreamer().forbidModuleDirective();
 
+  // A GTE command by name is `cop2 <word>` (MIC-43).
+  if (getSTI().hasFeature(Mips::FeatureGTE))
+    if (const MipsGTE::Command *C = MipsGTE::find(Name))
+      return parseGTECommand(*C, NameLoc, Operands);
+
   // Check if we have valid mnemonic
   if (!mnemonicIsValid(Name, 0)) {
     FeatureBitset FBS = ComputeAvailableFeatures(getSTI().getFeatureBits());
@@ -7039,6 +7048,47 @@ bool MipsAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     return Error(Loc, "unexpected token in argument list");
   }
   Parser.Lex(); // Consume the EndOfStatement.
+  return false;
+}
+
+/// Parses the fields of the GTE command \p C, as absolute expressions in the
+/// SDK macro order, into the operands of `cop2 <word>`. See
+/// MCTargetDesc/MipsGTECommands.h.
+bool MipsAsmParser::parseGTECommand(const MipsGTE::Command &C, SMLoc NameLoc,
+                                    OperandVector &Operands) {
+  MCAsmParser &Parser = getParser();
+  SmallVector<unsigned, 5> Values;
+  if (getLexer().isNot(AsmToken::EndOfStatement)) {
+    do {
+      if (Values.size() == C.Fields.size())
+        break; // Too many; reported below.
+      MipsGTE::Field F = C.Fields[Values.size()];
+      SMLoc Loc = getLexer().getLoc();
+      int64_t Value;
+      if (Parser.parseAbsoluteExpression(Value))
+        return true;
+      if (Value < 0 || Value > MipsGTE::fieldMax(F))
+        return Error(Loc, MipsGTE::fieldName(F) +
+                              (MipsGTE::fieldMax(F) == 1 ? " must be 0 or 1"
+                                                         : " must be 0 to 3"));
+      Values.push_back(Value);
+    } while (parseOptionalToken(AsmToken::Comma));
+  }
+  bool Extra = getLexer().isNot(AsmToken::EndOfStatement);
+  if (Extra || Values.size() != C.Fields.size()) {
+    size_t N = C.Fields.size();
+    return Error(NameLoc, C.Name + (N == 0   ? Twine(" takes no operands")
+                                    : N == 1 ? Twine(" takes 1 operand")
+                                             : " takes " + Twine(N) +
+                                                   " operands"));
+  }
+  Parser.Lex(); // Consume the EndOfStatement.
+
+  SMLoc EndLoc = getLexer().getLoc();
+  Operands.push_back(MipsOperand::CreateToken("cop2", NameLoc, *this));
+  Operands.push_back(MipsOperand::CreateImm(
+      MCConstantExpr::create(MipsGTE::encode(C, Values), getContext()),
+      NameLoc, EndLoc, *this));
   return false;
 }
 
