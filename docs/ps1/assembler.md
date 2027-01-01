@@ -6,6 +6,11 @@ triples keep LLVM's behaviour. Hazard padding under `.set reorder` is covered
 in [hazards.md](hazards.md), and section defaults in MIC-134's tests
 (`llvm/test/MC/Mips/ps1/embedded-elf-sections.s`).
 
+## GTE commands by name (MIC-43)
+
+With the `gte` feature the assembler accepts `rtps`, `mvmva 1, 0, 0, 3, 0`
+and the other GTE commands, as the SDK's `cop2` words. See [gte.md](gte.md).
+
 ## Macro arguments (MIC-149)
 
 gas splits macro arguments at every comma. Parentheses only stop a space from

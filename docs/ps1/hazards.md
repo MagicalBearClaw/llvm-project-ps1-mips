@@ -224,8 +224,9 @@ ticket that fixes it. The fix removes the `XFAIL` line.
   * LZCR follows LZCS, and IRGB/ORGB follow IR1..IR3, without an interlock:
     "one must insert dummy opcodes between writing and reading the
     registers" (Additional Functions).
-  * GTE commands are `cop2 imm25`. A command that reads a register while the
-    previous command is still running stalls (interlocked).
+  * GTE commands are `cop2 imm25`, also written by name (`rtps`,
+    [gte.md](gte.md)). A command that reads a register while the previous
+    command is still running stalls (interlocked).
   * Do not put GTE instructions in branch delay slots.
 * **GCC 16.** Never generates COP2 instructions. psyqo uses raw `cop2 0x...`
   in inline asm with hand-written `nop; nop`.
