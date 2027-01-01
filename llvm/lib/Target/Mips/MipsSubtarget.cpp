@@ -275,6 +275,14 @@ bool MipsSubtarget::useAA() const { return IsR3000A; }
 // keep the LLVM default.
 bool MipsSubtarget::enableMachineScheduler() const { return IsR3000A; }
 
+// Enabling the machine scheduler would also switch SelectionDAG instruction
+// selection from its ILP list scheduler to source order. Keep the ILP one: it
+// reads a multiply's HI/LO before the next multiply, where source order can
+// interleave two HI/LO values (a multu and its sign correction) that the one
+// accumulator pair cannot hold, and the machine scheduler does better from the
+// ILP order on the bench as a whole (MIC-50).
+bool MipsSubtarget::enableMachineSchedDefaultSched() const { return false; }
+
 MipsSubtarget &
 MipsSubtarget::initializeSubtargetDependencies(StringRef CPU, StringRef FS,
                                                const TargetMachine &TM) {

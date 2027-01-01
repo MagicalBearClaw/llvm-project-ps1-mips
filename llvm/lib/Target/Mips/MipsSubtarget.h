@@ -254,6 +254,7 @@ public:
   AntiDepBreakMode getAntiDepBreakMode() const override;
   bool useAA() const override;
   bool enableMachineScheduler() const override;
+  bool enableMachineSchedDefaultSched() const override;
 
   bool isABI_N64() const;
   bool isABI_N32() const;
