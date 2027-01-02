@@ -81,3 +81,32 @@ for.body:
   %done = icmp eq i32 %inc, 128
   br i1 %done, label %exit, label %for.body
 }
+
+; The divide-by-zero check ends a block after each divide, so the read of the
+; first divide's HI/LO and the second divide are in the next scheduling
+; region, where the first value comes in from outside. The reads of it must
+; still go first, or HI/LO is spilled and the function gains a frame.
+define i32 @quot_rem(i32 %a, i32 %b, i32 %c, i32 %d) {
+; DEFAULT-LABEL: quot_rem:
+; DEFAULT-NOT:   addiu $sp
+; DEFAULT-NOT:   mtlo
+; DEFAULT-NOT:   mthi
+; DEFAULT:       jr $ra
+  %q = sdiv i32 %a, %b
+  %r = srem i32 %c, %d
+  %s = add i32 %q, %r
+  ret i32 %s
+}
+
+; The same at -Os (optsize).
+define i32 @quot_rem_os(i32 %a, i32 %b, i32 %c, i32 %d) optsize {
+; DEFAULT-LABEL: quot_rem_os:
+; DEFAULT-NOT:   addiu $sp
+; DEFAULT-NOT:   mtlo
+; DEFAULT-NOT:   mthi
+; DEFAULT:       jr $ra
+  %q = sdiv i32 %a, %b
+  %r = srem i32 %c, %d
+  %s = add i32 %q, %r
+  ret i32 %s
+}
