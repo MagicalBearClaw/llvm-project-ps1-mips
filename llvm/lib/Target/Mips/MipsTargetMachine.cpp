@@ -231,8 +231,11 @@ public:
 ScheduleDAGInstrs *
 MipsTargetMachine::createMachineScheduler(MachineSchedContext *C) const {
   ScheduleDAGMILive *DAG = createSchedLive(C);
-  if (!C->MF->getSubtarget<MipsSubtarget>().hasDSP())
+  const MipsSubtarget &ST = C->MF->getSubtarget<MipsSubtarget>();
+  if (!ST.hasDSP())
     DAG->addMutation(createMipsAccumulatorOrderMutation());
+  if (ST.hasLoadDelaySlots())
+    DAG->addMutation(createMipsLoadDelayFillMutation());
   return DAG;
 }
 
