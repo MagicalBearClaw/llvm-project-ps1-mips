@@ -40,29 +40,32 @@ static bool isAccumulator(const MachineRegisterInfo &MRI, Register Reg) {
 // latency after its mflo is placed, so the reads of the value before it are
 // the only ready work and get placed below it: both values end up live and
 // the one HI/LO pair has to be spilled. The dependence is real on the
-// hardware, so state it as an edge.
+// hardware, so state it as an edge. The value read may also come in from an
+// earlier block (a divide's zero check ends the block after the divide), so
+// every accumulator read counts, not only reads of a def in this region.
 void MipsAccumulatorOrder::apply(ScheduleDAGInstrs *DAG) {
   const MachineRegisterInfo &MRI = DAG->MRI;
-  Register Live;                // The accumulator value most recently defined.
-  SmallVector<SUnit *, 4> Uses; // Its def and the reads of it so far.
+  // The last accumulator def and the accumulator reads since it (or since
+  // the start of the region).
+  SmallVector<SUnit *, 4> Uses;
 
   for (SUnit &SU : DAG->SUnits) {
     const MachineInstr *MI = SU.getInstr();
-    Register Def;
-    for (const MachineOperand &MO : MI->all_defs())
-      if (isAccumulator(MRI, MO.getReg()))
-        Def = MO.getReg();
+    bool Defines = false, Reads = false;
+    for (const MachineOperand &MO : MI->operands())
+      if (MO.isReg() && isAccumulator(MRI, MO.getReg())) {
+        Defines |= MO.isDef();
+        Reads |= MO.readsReg();
+      }
 
-    if (Live && MI->readsVirtualRegister(Live))
+    if (Reads)
       Uses.push_back(&SU);
-
-    if (!Def)
+    if (!Defines)
       continue;
     // The input order already reads the old value before this def; keep it.
     for (SUnit *Use : Uses)
       if (Use != &SU)
         DAG->addEdge(&SU, SDep(Use, SDep::Artificial));
-    Live = Def;
     Uses.assign(1, &SU);
   }
 }
@@ -118,7 +121,9 @@ void MipsLoadDelayFill::apply(ScheduleDAGInstrs *DAG) {
           !DAG->canAddEdge(&M, &Fill))
         return false;
       return llvm::all_of(Loads, [&](SUnit *L) {
-        return &Fill != L && DAG->canAddEdge(&Fill, L);
+        // Fill must neither feed L nor read what L loads.
+        return &Fill != L && DAG->canAddEdge(&Fill, L) &&
+               DAG->canAddEdge(L, &Fill);
       });
     };
 
