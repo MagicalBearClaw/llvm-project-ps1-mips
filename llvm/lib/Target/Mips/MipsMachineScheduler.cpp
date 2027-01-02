@@ -8,6 +8,7 @@
 
 #include "MipsMachineScheduler.h"
 #include "MipsRegisterInfo.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
@@ -40,34 +41,44 @@ static bool isAccumulator(const MachineRegisterInfo &MRI, Register Reg) {
 // latency after its mflo is placed, so the reads of the value before it are
 // the only ready work and get placed below it: both values end up live and
 // the one HI/LO pair has to be spilled. The dependence is real on the
-// hardware, so state it as an edge. The value read may also come in from an
-// earlier block (a divide's zero check ends the block after the divide), so
-// every accumulator read counts, not only reads of a def in this region.
+// hardware, so state it as edges: every read of one accumulator value goes
+// before the next accumulator def. Instruction selection may already have
+// interleaved them (wide multiplies), so the reads are found by value, not
+// by position; a value may also come in from an earlier block (a divide's
+// zero check ends the block after the divide).
 void MipsAccumulatorOrder::apply(ScheduleDAGInstrs *DAG) {
   const MachineRegisterInfo &MRI = DAG->MRI;
-  // The last accumulator def and the accumulator reads since it (or since
-  // the start of the region).
-  SmallVector<SUnit *, 4> Uses;
+  // One group per accumulator value, in input order of the defs: the def and
+  // its reads. Group 0 holds the reads of values defined outside the region.
+  struct Group {
+    SUnit *Def;
+    SmallVector<SUnit *, 4> Members;
+  };
+  SmallVector<Group, 8> Groups(1, Group{nullptr, {}});
+  DenseMap<Register, unsigned> GroupOf;
 
   for (SUnit &SU : DAG->SUnits) {
     const MachineInstr *MI = SU.getInstr();
-    bool Defines = false, Reads = false;
     for (const MachineOperand &MO : MI->operands())
-      if (MO.isReg() && isAccumulator(MRI, MO.getReg())) {
-        Defines |= MO.isDef();
-        Reads |= MO.readsReg();
+      if (MO.isReg() && MO.readsReg() && isAccumulator(MRI, MO.getReg())) {
+        SmallVectorImpl<SUnit *> &Members =
+            Groups[GroupOf.lookup(MO.getReg())].Members;
+        if (Members.empty() || Members.back() != &SU)
+          Members.push_back(&SU);
       }
-
-    if (Reads)
-      Uses.push_back(&SU);
-    if (!Defines)
-      continue;
-    // The input order already reads the old value before this def; keep it.
-    for (SUnit *Use : Uses)
-      if (Use != &SU)
-        DAG->addEdge(&SU, SDep(Use, SDep::Artificial));
-    Uses.assign(1, &SU);
+    for (const MachineOperand &MO : MI->all_defs())
+      if (isAccumulator(MRI, MO.getReg())) {
+        GroupOf[MO.getReg()] = Groups.size();
+        Groups.push_back(Group{&SU, {&SU}});
+      }
   }
+
+  // If an edge would close a cycle, addEdge refuses it and the allocator
+  // copes as before.
+  for (unsigned K = 1, E = Groups.size(); K != E; ++K)
+    for (SUnit *Member : Groups[K - 1].Members)
+      if (Member != Groups[K].Def)
+        DAG->addEdge(Groups[K].Def, SDep(Member, SDep::Artificial));
 }
 
 // True if SU is a one-cycle ALU instruction that can sit in a load delay:

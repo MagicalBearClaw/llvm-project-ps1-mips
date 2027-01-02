@@ -110,3 +110,20 @@ define i32 @quot_rem_os(i32 %a, i32 %b, i32 %c, i32 %d) optsize {
   %s = add i32 %q, %r
   ret i32 %s
 }
+
+; A chain of 64-bit multiplies expands to several multu/mult each. The
+; instruction selector interleaves them, issuing a multiply before the
+; previous HI/LO value has been read; only ordering by value (not by input
+; position) keeps the allocator from spilling HI/LO (zig/hello's float
+; formatting, MIC-50).
+define i64 @mul64_chain(i64 %a, i64 %b, i64 %c) {
+; DEFAULT-LABEL: mul64_chain:
+; DEFAULT-NOT:   addiu $sp
+; DEFAULT-NOT:   mtlo
+; DEFAULT-NOT:   mthi
+; DEFAULT:       jr $ra
+  %p = mul i64 %a, %b
+  %q = mul i64 %p, %c
+  %r = mul i64 %q, %a
+  ret i64 %r
+}
