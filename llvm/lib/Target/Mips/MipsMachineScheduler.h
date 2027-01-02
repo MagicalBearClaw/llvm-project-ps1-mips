@@ -15,10 +15,12 @@
 namespace llvm {
 
 /// Without the DSP ASE a MIPS has one HI/LO pair, so a multiply or divide
-/// overwrites the result of the one before it. This mutation keeps every
-/// read of an accumulator value ahead of the next accumulator def, as in the
-/// input order, so the scheduler never makes two accumulator values live at
-/// once (which the register allocator can only resolve by spilling HI/LO).
+/// overwrites the result of the one before it. This mutation puts every
+/// read of an accumulator value ahead of the next accumulator def (in input
+/// order of the defs), so two accumulator values are never live at once,
+/// which the register allocator can only resolve by spilling HI/LO. Edges
+/// that would close a cycle are dropped, leaving such values to the
+/// allocator.
 std::unique_ptr<ScheduleDAGMutation> createMipsAccumulatorOrderMutation();
 
 /// On a CPU with load delay slots, when a load feeds a multiply or divide,
