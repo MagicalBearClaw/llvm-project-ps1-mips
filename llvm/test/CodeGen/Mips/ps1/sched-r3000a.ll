@@ -5,7 +5,7 @@
 ; With the pre-RA scheduler on (MIC-50) the load of %p comes after the subu and
 ; its delay slot is a nop: the post-RA list scheduler, top down, takes the
 ; longer addiu..subu chain first and has only the late mflo left to fill the
-; slot. Tracked as a follow-up; the bench shows no cycle or size cost from it.
+; slot. Tracked as MIC-176; the bench shows no cycle or size cost from it.
 ;
 ; RUN: llc < %s -mtriple=mipsel-sony-psx -O3 | FileCheck %s
 ; RUN: llc < %s -mtriple=mipsel-sony-psx -mcpu=r3000a -O3 | FileCheck %s
