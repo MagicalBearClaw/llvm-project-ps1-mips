@@ -21,6 +21,11 @@ namespace llvm {
 /// once (which the register allocator can only resolve by spilling HI/LO).
 std::unique_ptr<ScheduleDAGMutation> createMipsAccumulatorOrderMutation();
 
+/// On a CPU with load delay slots, when a load feeds a multiply or divide,
+/// pin one independent one-cycle instruction between them so the delay is
+/// not left to a nop.
+std::unique_ptr<ScheduleDAGMutation> createMipsLoadDelayFillMutation();
+
 } // end namespace llvm
 
 #endif
